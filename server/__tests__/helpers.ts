@@ -51,6 +51,7 @@ export async function makeApp(fetchFn?: FetchFn, rateLimitPerMinute?: number): P
     logger: false,
     fetchFn,
     rateLimitPerMinute,
+    rateLimitKey: (req) => String(req.headers[USER_HEADER] ?? req.ip),
     authenticate: async (headers) => {
       const user = headers[USER_HEADER];
       return typeof user === 'string' ? { ok: true, email: user } : { ok: false, reason: 'no user' };

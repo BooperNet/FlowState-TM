@@ -48,5 +48,8 @@ describe('static web client', () => {
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: 'not_found' });
     expect((await app.inject({ url: '/' })).statusCode).toBe(403);
+    // Unknown routes go through auth too, so probing doesn't reveal what exists.
+    expect((await app.inject({ method: 'POST', url: '/api/nope' })).statusCode).toBe(403);
+    expect((await app.inject({ url: '/assets/app-abc123.js' })).statusCode).toBe(403);
   });
 });

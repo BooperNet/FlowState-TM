@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import rateLimit from '@fastify/rate-limit';
+import { decodeJwt } from 'jose';
 import type { Config } from './config.ts';
 import type { Authenticator } from './auth.ts';
 import type { Db } from './db.ts';
@@ -20,6 +21,8 @@ export interface AppDeps {
   fetchFn?: FetchFn;
   /** Requests per user per minute (default 600: autosave is at most ~1/s). */
   rateLimitPerMinute?: number;
+  /** Rate-limit bucket for a request; tests override it. */
+  rateLimitKey?: (req: FastifyRequest) => string;
   logger?: boolean;
 }
 
@@ -40,6 +43,26 @@ const CSP = [
 ].join('; ');
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Rate-limit bucket. This runs before authentication (so JWT verification is
+ * throttled too), so it reads the email claim without verifying it; the token
+ * is verified right after. Only traffic that came through Access reaches the
+ * origin, and everything arrives from the Tunnel connector's address, so the
+ * claim is the useful key and the IP is only a fallback.
+ */
+function accessRateLimitKey(req: FastifyRequest): string {
+  const token = req.headers['cf-access-jwt-assertion'];
+  if (typeof token === 'string') {
+    try {
+      const email = decodeJwt(token).email;
+      if (typeof email === 'string') return `user:${email.toLowerCase()}`;
+    } catch {
+      // Malformed token: falls back to the IP and fails verification next.
+    }
+  }
+  return `ip:${req.ip}`;
+}
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
@@ -64,11 +87,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
   });
 
+  // Throttles every route, including the JWT verification in the auth hook below.
+  await app.register(rateLimit, {
+    global: true,
+    hook: 'onRequest',
+    max: deps.rateLimitPerMinute ?? 600,
+    timeWindow: '1 minute',
+    keyGenerator: deps.rateLimitKey ?? accessRateLimitKey,
+    allowList: (req) => req.url === '/healthz',
+  });
+
   // Unauthenticated liveness for the container healthcheck; reveals nothing.
   app.get('/healthz', { logLevel: 'warn' }, async () => ({ ok: true }));
 
-  app.addHook('onRequest', async (req) => {
-    if (req.url === '/healthz') return;
+  // Authentication runs in preParsing: after the rate limiter (which
+  // @fastify/rate-limit attaches as a per-route onRequest hook, and those run
+  // after app-level onRequest hooks) but before any request body is parsed.
+  app.addHook('preParsing', async (req, _reply, payload) => {
+    if (req.url === '/healthz') return payload;
     const result = await deps.authenticate(req.headers);
     if (!result.ok) {
       req.log.warn({ reason: result.reason }, 'auth rejected');
@@ -81,19 +117,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (req.url.startsWith('/api/') && !SAFE_METHODS.has(req.method) && req.headers[CSRF_HEADER] !== CSRF_VALUE) {
       throw new HttpError(403, 'csrf', `missing ${CSRF_HEADER} header`);
     }
+    return payload;
   });
 
   app.setErrorHandler((err, _req, reply) => sendError(reply, err));
 
-  // Per-user limit, applied after authentication. Everything arrives from the
-  // Tunnel connector's address, so the verified identity is the only useful key.
-  await app.register(rateLimit, {
-    global: true,
-    hook: 'preHandler',
-    max: deps.rateLimitPerMinute ?? 600,
-    timeWindow: '1 minute',
-    keyGenerator: (req) => req.userEmail || req.ip,
-  });
 
   const models = new ModelStore(deps.db);
   const shares = new ShareStore(deps.db);
