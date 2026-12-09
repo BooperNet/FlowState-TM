@@ -2,27 +2,42 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-test:
-    permissions:
-      contents: read
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
       - name: Test
-        run: npm run test -- --run
-
+        run: npx vitest run
       - name: Build
         run: npm run build
+      - name: Audit
+        run: npm audit --audit-level=high
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container image
+        run: docker build -f Containerfile -t flowstate-tm:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name fs -e AUTH_MODE=dev -e HOST=127.0.0.1 --network host flowstate-tm:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          docker logs fs

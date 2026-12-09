@@ -62,7 +62,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // Unauthenticated liveness for the container healthcheck; reveals nothing.
-  app.get('/healthz', async () => ({ ok: true }));
+  app.get('/healthz', { logLevel: 'warn' }, async () => ({ ok: true }));
 
   app.addHook('onRequest', async (req) => {
     if (req.url === '/healthz') return;

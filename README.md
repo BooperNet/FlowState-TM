@@ -4,7 +4,7 @@
 
 # FlowState TM - A threat modeling editor
 
-A browser-based threat modeling application that helps security professionals and developers visualize and document what they are working on, what can go wrong, and what they are going to do about it. View and edit your threat models as interactive diagrams and tables, and everything will be defined in simple YAML files.
+A web-based threat modeling application that helps security professionals and developers visualize and document what they are working on, what can go wrong, and what they are going to do about it. View and edit your threat models as interactive diagrams and tables, and everything will be defined in simple YAML files.
 
 ## What is Threat Modeling?
 
@@ -39,12 +39,13 @@ Define threat models in human-readable YAML format with a clear schema for:
 - **Controls**: Security measures mitigating identified threats
 
 ### 💾 Managing your threat models
-- **Load from file**: Upload your own YAML threat model files to start editing
-- **Load from browser**: Save and load threat models stored in your browser
-- **Example models**: Try pre-built examples and starter templates
-The entire editor runs on the client-side, so your files never leave your computer.
+- **Saved automatically**: models live on the FlowState server under your account, with autosave and conflict detection across tabs and devices
+- **Import and export**: import YAML files (or drag them onto the window); download YAML, or a ZIP with the YAML, a diagram PNG, and a Markdown report
+- **Share links**: a link to a snapshot that gives whoever opens it their own copy
+- **GitHub**: load from and commit to `.threat-models/` in your repositories, and sync control statuses from linked issues. Tokens are stored encrypted on the server and never reach the browser.
+- **Templates**: start from pre-built examples
 
-### �📥 Export Options
+### 📥 Export Options
 - Download modified threat models as YAML files
 - Export diagrams as PNG images
 - Export as markdown file
@@ -53,11 +54,8 @@ The entire editor runs on the client-side, so your files never leave your comput
 
 ### Getting Started
 
-1. Visit the [application](#)
-2. Choose how to start:
-   - **Try an example**: Select from pre-built threat models
-   - **Upload a file**: Load your own YAML threat model
-   - **Start from empty**: Begin with a blank template
+1. Open the application. You land in the model you edited last, or a new empty one.
+2. Use the **New** (+) menu to start from a template, import a YAML file, open a saved model, or load from GitHub.
 
 ### Creating a Threat Model
 
@@ -116,3 +114,65 @@ controls:
     mitigates: [threat-1]
     implemented_in: [web-app]
 ```
+
+## Architecture
+
+This fork adds a backend to what was originally a frontend-only app.
+
+| Part | Where | What |
+| --- | --- | --- |
+| Web client | `src/` | React + React Flow editor (Vite) |
+| API server | `server/` | Fastify on Node 22+, SQLite via `node:sqlite` |
+| Shared | `shared/` | API wire types and GitHub domain config used by both |
+
+- **Identity**: the server sits behind Cloudflare Access and verifies the `Cf-Access-Jwt-Assertion` JWT (issuer, audience, email allowlist). Every model and token is scoped to the verified email.
+- **Models**: stored in SQLite with a version number. Saves send the version they were based on; a stale save gets `409` and the editor offers keep mine / load newer / save a copy.
+- **GitHub**: personal access tokens are validated for the requested action, then stored encrypted (AES-256-GCM, bound to user and domain) and only used server-side. The browser calls `/api/github/...`; owner, repo, path, and ref are validated before they reach a GitHub URL.
+- **Sharing**: `POST /api/models/:id/shares` stores a snapshot; `/s/<token>` copies it into the visitor's models.
+- **Security headers**: strict CSP without `unsafe-eval` (the JSON Schema validator is precompiled), `frame-ancestors 'none'`, and a custom-header CSRF check on every write.
+
+## Development
+
+Requires Node 22.13 or newer.
+
+```bash
+npm install
+npm run dev        # API on 127.0.0.1:8787 (dev auth) + Vite; open the Vite URL
+npm test           # web (jsdom) and server (node) test projects
+npm run typecheck
+npm run lint
+npm run build      # dist/web (client) and dist/server/main.js
+```
+
+`npm run dev` runs the server with `AUTH_MODE=dev`, which skips Cloudflare Access and signs everyone in as `dev@localhost`. Dev mode refuses to start unless bound to loopback. Data goes to `.data/` (git-ignored).
+
+After editing `threat_model.schema.json`, run `npm run generate:validator`; a test fails if the generated validator is stale.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AUTH_MODE` | `access` | `access` (verify Cloudflare Access) or `dev` (loopback only) |
+| `CF_ACCESS_TEAM_DOMAIN` | | e.g. `team.cloudflareaccess.com` |
+| `CF_ACCESS_AUD` / `_FILE` | | Access application audience tag |
+| `ALLOWED_EMAILS` / `_FILE` | | Comma or whitespace separated allowlist |
+| `SECRET_KEY` / `_FILE` | | 32 random bytes, base64. Encrypts stored GitHub tokens. Required in `access` mode; generate with `openssl rand -base64 32` |
+| `DATA_DIR` | `.data` | SQLite database location |
+| `WEB_ROOT` | `dist/web` | Built client; empty for API only |
+| `HOST` / `PORT` | `0.0.0.0` / `8080` | Listen address |
+
+Variables ending in `_FILE` read the value from a file (for Podman/Docker secrets).
+
+## Deployment
+
+`Containerfile` builds a non-root image; `compose.yaml` runs it read-only with all capabilities dropped, secrets from Podman, and the database on the `flowstate-data` volume. Back up that volume and keep `SECRET_KEY` safe: losing the key only means stored GitHub tokens must be re-entered.
+
+The container listens on port 8080 and is meant to be reached only through Cloudflare Tunnel with an Access application in front of it. To expose it, create the Access application and the Tunnel route first, then create the three secrets:
+
+```bash
+printf '%s' "<access aud tag>"     | podman secret create flowstate_access_aud -
+printf '%s' "you@example.com"      | podman secret create flowstate_allowed_emails -
+openssl rand -base64 32 | tr -d '\n' | podman secret create flowstate_secret_key -
+podman compose up -d --build
+```
+

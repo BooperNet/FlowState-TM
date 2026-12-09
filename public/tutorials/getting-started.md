@@ -71,11 +71,12 @@ Switch to the **Tables View** → **Threats** tab to document your findings.
 
 ## Saving Your Work
 
-FlowState TM offers multiple save options:
+Your work is saved to the FlowState server automatically as you edit. You can also:
 
-- **Browser Storage** - Auto-saved locally (no account needed)
-- **Download YAML** - Save to your file system
+- **Download YAML** - Export the model as a file
 - **GitHub Integration** - Commit directly to your repository
+
+See [Loading & Saving Threat Models](managing-threat-models.md) for details.
 
 ## Next Steps
 

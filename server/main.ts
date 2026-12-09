@@ -13,6 +13,9 @@ function devSecretKey(cfg: Config): Buffer {
   return parseSecretKey(readFileSync(file, 'utf8').trim());
 }
 
+// The data dir holds models and encrypted tokens: keep every file owner-only.
+process.umask(0o077);
+
 const cfg = loadConfig();
 const db = openDb(cfg.dataDir);
 const secretKey = cfg.secretKey ?? devSecretKey(cfg);

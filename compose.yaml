@@ -1,0 +1,50 @@
+# For local use. Exposing it at <name>.boopernet.dev needs a Tunnel route and
+# an Access application in infra first (see the new-tunnel-service skill).
+services:
+  flowstate:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/boopernet-flowstate:latest
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CF_ACCESS_TEAM_DOMAIN: boopernet-auth.cloudflareaccess.com
+      CF_ACCESS_AUD_FILE: /run/secrets/flowstate_access_aud
+      ALLOWED_EMAILS_FILE: /run/secrets/flowstate_allowed_emails
+      SECRET_KEY_FILE: /run/secrets/flowstate_secret_key
+    secrets:
+      - flowstate_access_aud
+      - flowstate_allowed_emails
+      - flowstate_secret_key
+    volumes:
+      - flowstate-data:/data
+    # Not published: the Tunnel reaches it as http://flowstate:8080.
+    networks:
+      tunnel:
+        aliases:
+          - flowstate
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+    restart: unless-stopped
+
+volumes:
+  flowstate-data:
+
+networks:
+  tunnel:
+    external: true
+    name: boopernet-tunnel
+
+secrets:
+  flowstate_access_aud:
+    external: true
+  flowstate_allowed_emails:
+    external: true
+  flowstate_secret_key:
+    external: true
