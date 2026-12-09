@@ -2,25 +2,23 @@ schema_version: '1.0'
 name: Web Application with CDN
 description: Web application delivered through a Content Delivery Network with origin server, database, and authentication.
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: user_data
     name: User Data
     description: User account information, personal data, and session information stored in the application.
-  
+
   - ref: application_content
     name: Application Content
     description: Static assets (HTML, CSS, JavaScript), images, and dynamic content served to users.
-  
+
   - ref: api_data
     name: API Data
     description: Data exchanged between the web application and backend services through API calls.
-  
+
   - ref: database_data
     name: Database Data
     description: Persistent data stored in the application database including user records and business data.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: end_users
     name: End Users
@@ -84,7 +82,6 @@ components:
     y: -277
     description: Administrators managing the application and infrastructure
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: end_users<->cdn
     source: end_users
@@ -166,7 +163,6 @@ data_flows:
     direction: bidirectional
     label: Admin Login
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: application_infrastructure
     name: Application Infrastructure
@@ -176,7 +172,6 @@ boundaries:
     height: 367
     components: [web_server, application_server, database, cache]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: cdn_cache_poisoning
     name: CDN Cache Poisoning
@@ -299,7 +294,6 @@ threats:
     affected_components: [cache, cdn]
     affected_assets: [api_data]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: waf
     name: Web Application Firewall

@@ -2,8 +2,6 @@ schema_version: '1.0'
 name: Simple Web Application
 description: A basic web application with database backend
 
-# Assets
-# Represents data or resources that need protection.
 assets:
   - ref: user-data
     name: User Data
@@ -13,35 +11,30 @@ assets:
     name: Session Information
     description: User session tokens and related data
 
-# Components
-# Represents the objects in a threat model - parts of the system such as users, applications, or databases.
-# Is one of three types: internal components, external dependencies, or data stores.
 components:
   - ref: user
     name: User
     component_type: external
-    description: End user accessing the application
     x: 0
     y: 0
+    description: End user accessing the application
 
   - ref: web-app
     name: Web Application
     component_type: internal
-    description: Node.js web application
-    assets: [user-data, session-info]
     x: 300
     y: 0
+    description: Node.js web application
+    assets: [user-data, session-info]
 
   - ref: database
     name: Database
     component_type: data_store
-    description: PostgreSQL database
-    assets: [user-data]
     x: 300
     y: 150
+    description: PostgreSQL database
+    assets: [user-data]
 
-# Data Flows
-# Represents a connection between two components with data flowing between them.
 data_flows:
   - ref: user<->web-app
     source: user
@@ -59,20 +52,16 @@ data_flows:
     direction: unidirectional
     label: SQL
 
-# Boundaries
-# Represents trust boundaries in the system.
 boundaries:
   - ref: internal-network
     name: Internal Network
     description: Trusted internal network
-    components: [web-app, database]
-    width: 180
-    height: 250
     x: 275
     y: -25
+    width: 180
+    height: 250
+    components: [web-app, database]
 
-# Threats
-# Represents potential security threats to the system.
 threats:
   - ref: sql-injection
     name: SQL Injection
@@ -91,8 +80,6 @@ threats:
     affected_components: [web-app]
     affected_data_flows: [user<->web-app]
 
-# Controls
-# Represents security measures implemented to mitigate threats.
 controls:
   - ref: input-validation
     name: Input Validation
@@ -103,7 +90,7 @@ controls:
       - Encode output appropriately
     mitigates: [sql-injection, xss]
     implemented_in: [web-app]
-    
+
   - ref: parameterized-queries
     name: Parameterized Queries
     description: Use prepared statements for all database queries

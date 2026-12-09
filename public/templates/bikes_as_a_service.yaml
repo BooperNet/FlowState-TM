@@ -3,12 +3,48 @@ name: Bikes as a Service
 description: |
   We are developing a bike rental solution (Bikes as a Service, BaaS). BaaS supports the following use-cases:
   Alice, an existing customer, wants to get from here to there. She opens the BaaS app, and gets directions to a nearby bike. She scans a QR code on the bike, and the app sends her userid and the bikeid to the cloud.
-  
+
   The cloud validates all that, and starts a billing timer. It then sends an unlock code that allows Alice to physically unlock the bike and ride it where she wants to go. 
-  
+
   When she arrives, she locks the bike, and gets a notification on her phone that her ride is complete, and what it cost. She is asked to rate the bike to enable us to service broken or degraded bikes quickly.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
+assets:
+  - ref: user-credentials
+    name: User Credentials
+    description: User authentication data including userids, passwords, and session tokens used to access the BaaS app.
+
+  - ref: payment-card-data
+    name: Payment Card Data
+    description: Credit card numbers and related PCI data captured via the image reader OCR and sent to the payment service.
+
+  - ref: user-personal-information
+    name: User Personal Information
+    description: Personally identifiable information such as name, email, phone number, and profile details.
+
+  - ref: billing-transaction-records
+    name: Billing & Transaction Records
+    description: Ride cost calculations, billing timer data, payment transaction history, and invoices.
+
+  - ref: bike-location-data
+    name: Bike Location Data
+    description: Real-time and historical GPS coordinates of each bike, reported by the in-bike computer.
+
+  - ref: bike-unlock-codes
+    name: Bike Unlock Codes
+    description: One-time codes sent from the cloud to the in-bike computer to actuate the magnet lock and release the bike.
+
+  - ref: ride-history
+    name: Ride History
+    description: Records of rides including which user rode which bike, start/end locations, timestamps, and duration.
+
+  - ref: bike-condition-ratings
+    name: Bike Condition & Ratings
+    description: User-submitted ratings and damage images used to identify bikes needing maintenance or repair.
+
+  - ref: admin-credentials
+    name: Admin Credentials
+    description: IT operator and sysadmin authentication credentials used to manage the BaaS cloud platform.
+
 components:
   - ref: user
     name: User
@@ -70,7 +106,7 @@ components:
     component_type: data_store
     x: -229
     y: 412
-    description: "Where we keep all our data; users, bikes, payments, maps and all other BaaS service related info we keep. "
+    description: 'Where we keep all our data; users, bikes, payments, maps and all other BaaS service related info we keep. '
     assets: [user-credentials, user-personal-information, billing-transaction-records, ride-history, bike-location-data, bike-condition-ratings]
 
   - ref: in-bike-computer
@@ -88,119 +124,79 @@ components:
     y: 351
     description: A computer-controlled latch to allow a customer to manually open the lock. This actuator is controlled by the bike computer via a message from the cloud service.
 
-# Assets - Represents data or resources that need protection
-assets:
-  - ref: user-credentials
-    name: User Credentials
-    description: User authentication data including userids, passwords, and session tokens used to access the BaaS app.
-
-  - ref: payment-card-data
-    name: Payment Card Data
-    description: Credit card numbers and related PCI data captured via the image reader OCR and sent to the payment service.
-
-  - ref: user-personal-information
-    name: User Personal Information
-    description: Personally identifiable information such as name, email, phone number, and profile details.
-
-  - ref: billing-transaction-records
-    name: Billing & Transaction Records
-    description: Ride cost calculations, billing timer data, payment transaction history, and invoices.
-
-  - ref: bike-location-data
-    name: Bike Location Data
-    description: Real-time and historical GPS coordinates of each bike, reported by the in-bike computer.
-
-  - ref: bike-unlock-codes
-    name: Bike Unlock Codes
-    description: One-time codes sent from the cloud to the in-bike computer to actuate the magnet lock and release the bike.
-
-  - ref: ride-history
-    name: Ride History
-    description: Records of rides including which user rode which bike, start/end locations, timestamps, and duration.
-
-  - ref: bike-condition-ratings
-    name: Bike Condition & Ratings
-    description: User-submitted ratings and damage images used to identify bikes needing maintenance or repair.
-
-  - ref: admin-credentials
-    name: Admin Credentials
-    description: IT operator and sysadmin authentication credentials used to manage the BaaS cloud platform.
-
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: user->ios-app
     source: user
     destination: ios-app
-    label: DF1
     source_point: bottom-2
     destination_point: top-2
     direction: unidirectional
+    label: DF1
 
   - ref: ios-app->mobile-network
     source: ios-app
     destination: mobile-network
-    label: DF2
     source_point: bottom-2
     destination_point: top-2
     direction: unidirectional
+    label: DF2
 
   - ref: mobile-network<->baas-cloud
     source: mobile-network
     destination: baas-cloud
-    label: DF3
     source_point: bottom-2
     destination_point: top-2
     direction: bidirectional
+    label: DF3
 
   - ref: baas-cloud<->database
     source: baas-cloud
     destination: database
-    label: DF4
     source_point: left-2
     destination_point: right-2
     direction: bidirectional
+    label: DF4
 
   - ref: baas-cloud<->image-reader
     source: baas-cloud
     destination: image-reader
-    label: DF5
     source_point: bottom-2
     destination_point: top-2
     direction: bidirectional
+    label: DF5
 
   - ref: baas-cloud<->payment-service
     source: baas-cloud
     destination: payment-service
-    label: DF6
     source_point: right-2
     destination_point: left-2
     direction: bidirectional
+    label: DF6
 
   - ref: mobile-network<->in-bike-computer
     source: mobile-network
     destination: in-bike-computer
-    label: DF7
     source_point: right-2
     destination_point: left-2
     direction: bidirectional
+    label: DF7
 
   - ref: in-bike-computer<->magnet-lock-hatch
     source: in-bike-computer
     destination: magnet-lock-hatch
-    label: DF8
     source_point: bottom-2
     destination_point: top-2
     direction: bidirectional
+    label: DF8
 
   - ref: it-operator-sysadmin->baas-cloud
     source: it-operator-sysadmin
     destination: baas-cloud
-    label: DF9
     source_point: bottom-2
     destination_point: top-1
     direction: unidirectional
+    label: DF9
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: baas-cloud-2
     name: BaaS Cloud
@@ -226,7 +222,6 @@ boundaries:
     height: 93
     components: [ios-app]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: user-identity-spoofing
     name: User Identity Spoofing
@@ -315,7 +310,6 @@ threats:
     affected_data_flows: [it-operator-sysadmin->baas-cloud, baas-cloud<->database]
     affected_assets: [admin-credentials, user-personal-information, billing-transaction-records]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: multi-factor-authentication
     name: Multi-Factor Authentication

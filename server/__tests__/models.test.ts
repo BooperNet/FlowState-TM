@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { ModelDetail } from '@shared/api';
 import { makeApp, MODEL_YAML, type TestApp } from './helpers.ts';
-import { normalizeModelYaml } from '../yaml.ts';
+import { canonicalModelYaml } from '../yaml.ts';
+import { parseYaml } from '../../src/utils/yaml/yamlParser';
 
 const ALICE = 'alice@example.com';
 const BOB = 'bob@example.com';
@@ -34,9 +35,10 @@ describe('models API', () => {
     expect(res.json().error).toBe('csrf');
   });
 
-  it('creates a model, deriving the name from the YAML and normalizing whitespace like the editor', async () => {
-    const model = await create(ALICE, MODEL_YAML.replace('\n\nassets:', '\n   \nassets:'));
-    expect(model).toMatchObject({ name: 'Test Model', version: 1, content: normalizeModelYaml(MODEL_YAML), github: null });
+  it('creates a model, deriving the name from the YAML and storing the canonical text the editor writes', async () => {
+    const model = await create(ALICE, `# a comment\n${MODEL_YAML.replace('\n\nassets:', '\n   \nassets:')}`);
+    expect(model).toMatchObject({ name: 'Test Model', version: 1, content: canonicalModelYaml(parseYaml(MODEL_YAML)), github: null });
+    expect(model.content).not.toContain('#');
     expect(model.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
 
@@ -92,6 +94,15 @@ describe('models API', () => {
     expect(got.name).toBe('New Name');
     expect(got.content).toContain('name: New Name');
     expect(got.content).toContain('description: A model for tests');
+  });
+
+  it('renames an in-progress edit that fails the schema by replacing the name line', async () => {
+    const a = await create();
+    await t.as(ALICE, { method: 'PUT', url: `/api/models/${a.id}`, payload: { content: 'name: WIP\ncomponents: oops\n', baseVersion: 1 } });
+    const res = await t.as(ALICE, { method: 'PATCH', url: `/api/models/${a.id}`, payload: { name: 'Has: colon' } });
+    expect(res.statusCode).toBe(200);
+    const got = (await t.as(ALICE, { url: `/api/models/${a.id}` })).json<ModelDetail>();
+    expect(got.content).toBe("name: 'Has: colon'\ncomponents: oops\n");
   });
 
   it('duplicates with a new name and id', async () => {

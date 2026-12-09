@@ -10,7 +10,7 @@ import type { ThreatModel } from '../types/threatModel';
 export type Section = 'components' | 'assets' | 'threats' | 'controls' | 'boundaries' | 'data_flows';
 
 /**
- * Create a simple field update handler that updates both state and YAML
+ * Create a simple field update handler
  * @param section - The section of the threat model to update
  * @param field - The field name to update
  * @returns Handler function that takes (ref, newValue)
@@ -18,9 +18,7 @@ export type Section = 'components' | 'assets' | 'threats' | 'controls' | 'bounda
 export function createSimpleFieldHandler<T extends string | number>(
   section: Section,
   field: string,
-  setThreatModel: React.Dispatch<React.SetStateAction<ThreatModel | null>>,
-  updateYaml: (updater: (content: string) => string) => void,
-  updateYamlField: (yamlContent: string, section: string, ref: string, field: string, newValue: any) => string
+  setThreatModel: React.Dispatch<React.SetStateAction<ThreatModel | null>>
 ) {
   return (ref: string, newValue: T): void => {
     setThreatModel(
@@ -36,7 +34,6 @@ export function createSimpleFieldHandler<T extends string | number>(
       })
     );
 
-    updateYaml((content) => updateYamlField(content, section, ref, field, newValue));
   };
 }
 
@@ -49,9 +46,7 @@ export function createSimpleFieldHandler<T extends string | number>(
 export function createArrayFieldHandler(
   section: Section,
   field: string,
-  setThreatModel: React.Dispatch<React.SetStateAction<ThreatModel | null>>,
-  updateYaml: (updater: (content: string) => string) => void,
-  updateYamlField: (yamlContent: string, section: string, ref: string, field: string, newValue: any) => string
+  setThreatModel: React.Dispatch<React.SetStateAction<ThreatModel | null>>
 ) {
   return (ref: string, newArray: string[]): void => {
     setThreatModel(
@@ -67,8 +62,5 @@ export function createArrayFieldHandler(
       })
     );
 
-    updateYaml(
-      (content) => updateYamlField(content, section, ref, field, newArray.length > 0 ? newArray : undefined)
-    );
   };
 }

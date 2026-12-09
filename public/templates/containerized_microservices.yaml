@@ -2,29 +2,27 @@ schema_version: '1.0'
 name: Containerized Microservices
 description: Container-based microservices architecture orchestrated by Kubernetes with service mesh, ingress, and persistent storage.
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: customer_data
     name: Customer Data
     description: Sensitive customer information including PII, transaction data, and account details processed by microservices.
-  
+
   - ref: container_images
     name: Container Images
     description: Docker images containing application code, dependencies, and configurations that run in the cluster.
-  
+
   - ref: cluster_secrets
     name: Cluster Secrets
     description: Sensitive credentials, API keys, certificates, and tokens stored in the orchestration platform.
-  
+
   - ref: service_communications
     name: Service Communications
     description: Inter-service API calls, message payloads, and data exchanged between microservices.
-  
+
   - ref: cluster_config
     name: Cluster Configuration
     description: Kubernetes manifests, RBAC policies, network policies, and infrastructure-as-code defining cluster state.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: external_users
     name: External Users
@@ -121,7 +119,6 @@ components:
     description: Persistent volumes providing storage for stateful workloads
     assets: [customer_data]
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: external_users<->ingress_controller
     source: external_users
@@ -283,7 +280,6 @@ data_flows:
     direction: bidirectional
     label: Volume Mount
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: kubernetes_cluster
     name: Kubernetes Cluster
@@ -293,7 +289,6 @@ boundaries:
     height: 504
     components: [ingress_controller, api_gateway_service, auth_service, business_services, service_mesh, database_pods, message_broker, container_registry, secrets_manager]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: container_escape
     name: Container Escape
@@ -415,7 +410,6 @@ threats:
     affected_data_flows: [container_registry->business_services, container_registry->api_gateway_service]
     affected_assets: [container_images]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: runtime_security
     name: Runtime Security

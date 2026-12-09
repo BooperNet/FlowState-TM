@@ -2,7 +2,6 @@ import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction
 import { produce } from 'immer';
 import type { ToastType } from '../contexts/ToastContext';
 import type { ComponentType, ComponentColor, Direction, ThreatModel } from '../types/threatModel';
-import { appendYamlItem } from '../utils/yamlParser';
 import { sortNodesByRenderOrder } from '../utils/flowTransformer';
 import { generateDataFlowRef, generateUniqueRef } from '../utils/refGenerators';
 import {
@@ -26,7 +25,6 @@ interface UseCanvasClipboardOptions {
   setThreatModel: Dispatch<SetStateAction<ThreatModel | null>>;
   setNodes: Dispatch<SetStateAction<any[]>>;
   setEdges: Dispatch<SetStateAction<any[]>>;
-  updateYaml: (updater: (content: string) => string) => void;
   updateBoundaryMemberships: (currentNodes: any[]) => void;
   recordState: () => void;
   showToast: (message: string, type?: ToastType, duration?: number) => string;
@@ -56,7 +54,6 @@ export function useCanvasClipboard({
   setThreatModel,
   setNodes,
   setEdges,
-  updateYaml,
   updateBoundaryMemberships,
   recordState,
   showToast,
@@ -390,24 +387,6 @@ export function useCanvasClipboard({
       }),
     );
 
-    updateYaml((content) => {
-      let updated = content;
-
-      pastedComponents.forEach((component) => {
-        updated = appendYamlItem(updated, 'components', component as unknown as Record<string, unknown>);
-      });
-
-      pastedBoundaries.forEach((boundary) => {
-        updated = appendYamlItem(updated, 'boundaries', boundary as unknown as Record<string, unknown>);
-      });
-
-      pastedDataFlows.forEach((dataFlow) => {
-        updated = appendYamlItem(updated, 'data_flows', dataFlow as unknown as Record<string, unknown>);
-      });
-
-      return updated;
-    });
-
     setEdges((prevEdges) => [
       ...prevEdges.map((edge) => edge.selected ? { ...edge, selected: false } : edge),
       ...pastedEdges,
@@ -442,8 +421,7 @@ export function useCanvasClipboard({
     showToast,
     recordState,
     setThreatModel,
-    updateYaml,
-    setEdges,
+      setEdges,
     setNodes,
     updateBoundaryMemberships,
     handleComponentNameChange,

@@ -1,12 +1,13 @@
 /**
- * Custom hook for managing threat model state, diagram nodes/edges, and YAML synchronization
+ * Custom hook for managing threat model state and diagram nodes/edges.
+ * The YAML text is derived from the model (see `yamlContent` below).
  * Consolidates state management logic from ThreatModelEditor
  */
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { produce } from 'immer';
 import type { ThreatModel, ComponentType, ComponentColor, Direction } from '../types/threatModel';
-import { updateYamlField, updateYamlTopLevelField, updateYamlTopLevelStringArray, renameDataFlowRef, reorderYamlSection, normalizeYamlLegacyValues } from '../utils/yamlParser';
+import { modelToYaml, normalizeYamlLegacyValues } from '../utils/yamlParser';
 import { generateDataFlowRef } from '../utils/refGenerators';
 import { createSimpleFieldHandler, createArrayFieldHandler } from '../utils/handlerFactory';
 import { useUndoRedo } from './useUndoRedo';
@@ -17,6 +18,7 @@ export interface UseThreatModelStateResult {
   nodes: any[];
   edges: any[];
   threatModel: ThreatModel | null;
+  /** YAML text for the current model: the loaded file until the model changes, then `modelToYaml(threatModel)`. */
   yamlContent: string;
   isDraggingEdge: boolean;
   isDraggingNode: string | null;
@@ -26,7 +28,8 @@ export interface UseThreatModelStateResult {
   setNodes: React.Dispatch<React.SetStateAction<any[]>>;
   setEdges: React.Dispatch<React.SetStateAction<any[]>>;
   setThreatModel: React.Dispatch<React.SetStateAction<ThreatModel | null>>;
-  setYamlContent: React.Dispatch<React.SetStateAction<string>>;
+  /** Remember the text a model was loaded from, so it is shown and saved unchanged until the model is edited. */
+  setYamlSource: (content: string, model: ThreatModel) => void;
   setIsDraggingEdge: React.Dispatch<React.SetStateAction<boolean>>;
   setIsDraggingNode: React.Dispatch<React.SetStateAction<string | null>>;
   setIsEditingMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -36,9 +39,6 @@ export interface UseThreatModelStateResult {
   nodesRef: React.RefObject<any[]>;
   edgesRef: React.RefObject<any[]>;
   arrowKeyMovedNodesRef: React.RefObject<Set<string>>;
-  
-  // YAML operations
-  updateYaml: (updater: (content: string) => string) => void;
   
   // Undo/Redo
   canUndo: boolean;
@@ -103,16 +103,16 @@ export function useThreatModelState(): UseThreatModelStateResult {
   const [nodes, setNodes] = useState<any[]>([]);
   const [edges, setEdges] = useState<any[]>([]);
   const [threatModel, setThreatModel] = useState<ThreatModel | null>(null);
-  const [yamlContent, _setYamlContentRaw] = useState<string>('');
-  // Wrap setter to normalize legacy values (e.g. external_dependency → external)
-  const setYamlContent: React.Dispatch<React.SetStateAction<string>> = useCallback(
-    (action) => _setYamlContentRaw(
-      typeof action === 'function'
-        ? (prev) => normalizeYamlLegacyValues(action(prev))
-        : normalizeYamlLegacyValues(action)
-    ),
-    []
-  );
+  // The model is the source of truth; the YAML text is derived from it.
+  // A loaded file is kept as written (comments, formatting) for as long as the
+  // model still serializes the same; the first real change replaces it with the
+  // canonical text. Opening a file therefore never rewrites or re-saves it.
+  const [yamlSource, setYamlSourceState] = useState<{ text: string; canonical: string } | null>(null);
+  const setYamlSource = useCallback((content: string, model: ThreatModel) => {
+    setYamlSourceState({ text: normalizeYamlLegacyValues(content), canonical: modelToYaml(model) });
+  }, []);
+  const canonicalYaml = useMemo(() => (threatModel ? modelToYaml(threatModel) : ''), [threatModel]);
+  const yamlContent = yamlSource && yamlSource.canonical === canonicalYaml ? yamlSource.text : canonicalYaml;
   const [isDraggingEdge, setIsDraggingEdge] = useState(false);
   const [isDraggingNode, setIsDraggingNode] = useState<string | null>(null);
   const [isEditingMode, setIsEditingMode] = useState(false);
@@ -121,7 +121,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
   const threatModelRef = useRef<ThreatModel | null>(null);
   const nodesRef = useRef<any[]>([]);
   const edgesRef = useRef<any[]>([]);
-  const yamlContentRef = useRef<string>('');
   const arrowKeyMovedNodesRef = useRef<Set<string>>(new Set());
   
   // Update refs when state changes
@@ -129,16 +128,14 @@ export function useThreatModelState(): UseThreatModelStateResult {
     threatModelRef.current = threatModel;
     nodesRef.current = nodes;
     edgesRef.current = edges;
-    yamlContentRef.current = yamlContent;
-  }, [threatModel, nodes, edges, yamlContent]);
+  }, [threatModel, nodes, edges]);
   
   // Callback to restore state from a snapshot
   const restoreSnapshot = useCallback((snapshot: StateSnapshot) => {
     setThreatModel(snapshot.threatModel);
     setNodes(snapshot.nodes);
     setEdges(snapshot.edges);
-    setYamlContent(snapshot.yamlContent);
-  }, [setYamlContent]);
+  }, []);
   
   // Undo/Redo functionality
   const { canUndo, canRedo, undo, redo, recordState, clearHistory } = useUndoRedo(restoreSnapshot);
@@ -161,7 +158,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
       threatModel: threatModelRef.current,
       nodes: cleanedNodes,
       edges: edgesRef.current,
-      yamlContent: yamlContentRef.current,
     });
   }, [recordState]);
   
@@ -173,11 +169,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
       hasRecordedInitialState.current = true;
     }
   }, [threatModel, recordCurrentState]);
-  
-  // Helper to update YAML content surgically
-  const updateYaml = useCallback((updater: (content: string) => string) => {
-    setYamlContent((prev) => updater(prev));
-  }, [setYamlContent]);
   
   // Wrapper function to record state after any handler executes
   const withHistory = useCallback(<T extends any[]>(
@@ -197,139 +188,139 @@ export function useThreatModelState(): UseThreatModelStateResult {
   // Simple field handlers using factory
   const handleAssetNameChange = useCallback(
     (ref: string, newValue: string) => {
-      const handler = withHistory(createSimpleFieldHandler('assets', 'name', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('assets', 'name', setThreatModel));
       handler(ref, newValue);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleAssetDescriptionChange = useCallback(
     (ref: string, newValue: string) => {
-      const handler = withHistory(createSimpleFieldHandler('assets', 'description', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('assets', 'description', setThreatModel));
       handler(ref, newValue);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatNameChange = useCallback(
     (ref: string, newValue: string) => {
-      const handler = withHistory(createSimpleFieldHandler('threats', 'name', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('threats', 'name', setThreatModel));
       handler(ref, newValue);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatDescriptionChange = useCallback(
     (ref: string, newValue: string) => {
-      const handler = withHistory(createSimpleFieldHandler('threats', 'description', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('threats', 'description', setThreatModel));
       handler(ref, newValue);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlNameChange = useCallback(
     (ref: string, newValue: string) => {
-      const handler = withHistory(createSimpleFieldHandler('controls', 'name', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('controls', 'name', setThreatModel));
       handler(ref, newValue);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlDescriptionChange = useCallback(
     (ref: string, newValue: string) => {
-      const handler = withHistory(createSimpleFieldHandler('controls', 'description', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('controls', 'description', setThreatModel));
       handler(ref, newValue);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlStatusChange = useCallback(
     (ref: string, newValue: string | undefined) => {
-      const handler = withHistory(createSimpleFieldHandler('controls', 'status', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('controls', 'status', setThreatModel));
       handler(ref, newValue as string);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlStatusLinkChange = useCallback(
     (ref: string, newValue: string | undefined) => {
-      const handler = withHistory(createSimpleFieldHandler('controls', 'status_link', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('controls', 'status_link', setThreatModel));
       handler(ref, newValue as string);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlStatusNoteChange = useCallback(
     (ref: string, newValue: string | undefined) => {
-      const handler = withHistory(createSimpleFieldHandler('controls', 'status_note', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('controls', 'status_note', setThreatModel));
       handler(ref, newValue as string);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatStatusChange = useCallback(
     (ref: string, newValue: string | undefined) => {
-      const handler = withHistory(createSimpleFieldHandler('threats', 'status', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('threats', 'status', setThreatModel));
       handler(ref, newValue as string);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatStatusLinkChange = useCallback(
     (ref: string, newValue: string | undefined) => {
-      const handler = withHistory(createSimpleFieldHandler('threats', 'status_link', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('threats', 'status_link', setThreatModel));
       handler(ref, newValue as string);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatStatusNoteChange = useCallback(
     (ref: string, newValue: string | undefined) => {
-      const handler = withHistory(createSimpleFieldHandler('threats', 'status_note', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createSimpleFieldHandler('threats', 'status_note', setThreatModel));
       handler(ref, newValue as string);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   // Array field handlers using factory
   const handleThreatAffectedComponentsChange = useCallback(
     (ref: string, newArray: string[]) => {
-      const handler = withHistory(createArrayFieldHandler('threats', 'affected_components', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createArrayFieldHandler('threats', 'affected_components', setThreatModel));
       handler(ref, newArray);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatAffectedDataFlowsChange = useCallback(
     (ref: string, newArray: string[]) => {
-      const handler = withHistory(createArrayFieldHandler('threats', 'affected_data_flows', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createArrayFieldHandler('threats', 'affected_data_flows', setThreatModel));
       handler(ref, newArray);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleThreatAffectedAssetsChange = useCallback(
     (ref: string, newArray: string[]) => {
-      const handler = withHistory(createArrayFieldHandler('threats', 'affected_assets', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createArrayFieldHandler('threats', 'affected_assets', setThreatModel));
       handler(ref, newArray);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlMitigatesChange = useCallback(
     (ref: string, newArray: string[]) => {
-      const handler = withHistory(createArrayFieldHandler('controls', 'mitigates', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createArrayFieldHandler('controls', 'mitigates', setThreatModel));
       handler(ref, newArray);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
 
   const handleControlImplementedInChange = useCallback(
     (ref: string, newArray: string[]) => {
-      const handler = withHistory(createArrayFieldHandler('controls', 'implemented_in', setThreatModel, updateYaml, updateYamlField));
+      const handler = withHistory(createArrayFieldHandler('controls', 'implemented_in', setThreatModel));
       handler(ref, newArray);
     },
-    [updateYaml, withHistory]
+    [withHistory]
   );
   
   // Component handlers with diagram updates
@@ -345,8 +336,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => updateYamlField(content, 'components', componentRef, 'name', newName));
-
       setNodes((prevNodes) =>
         prevNodes.map((node) =>
           node.id === componentRef
@@ -355,7 +344,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(componentRef, newName);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleComponentTypeChange = useCallback((componentRef: string, newType: ComponentType): void => {
     withHistory((componentRef: string, newType: ComponentType): void => {
@@ -369,8 +358,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => updateYamlField(content, 'components', componentRef, 'component_type', newType));
-
       setNodes((prevNodes) =>
         prevNodes.map((node) =>
           node.id === componentRef
@@ -379,7 +366,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(componentRef, newType);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleComponentColorChange = useCallback((componentRef: string, newColor: ComponentColor | undefined): void => {
     withHistory((componentRef: string, newColor: ComponentColor | undefined): void => {
@@ -393,8 +380,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => updateYamlField(content, 'components', componentRef, 'color', newColor));
-
       setNodes((prevNodes) =>
         prevNodes.map((node) =>
           node.id === componentRef
@@ -403,7 +388,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(componentRef, newColor);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleComponentDescriptionChange = useCallback((componentRef: string, newDescription: string): void => {
     withHistory((componentRef: string, newDescription: string): void => {
@@ -416,7 +401,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
           }
         })
       );
-      updateYaml((content) => updateYamlField(content, 'components', componentRef, 'description', newDescription));
       
       setNodes((prevNodes) =>
         prevNodes.map((node) =>
@@ -426,7 +410,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(componentRef, newDescription);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleComponentAssetsChange = useCallback((componentRef: string, newAssets: string[]): void => {
     withHistory((componentRef: string, newAssets: string[]): void => {
@@ -439,7 +423,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
           }
         })
       );
-      updateYaml((content) => updateYamlField(content, 'components', componentRef, 'assets', newAssets.length > 0 ? newAssets : undefined));
       
       setNodes((prevNodes) =>
         prevNodes.map((node) =>
@@ -449,7 +432,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(componentRef, newAssets);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleBoundaryNameChange = useCallback((boundaryRef: string, newName: string): void => {
     withHistory((boundaryRef: string, newName: string): void => {
@@ -463,8 +446,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => updateYamlField(content, 'boundaries', boundaryRef, 'name', newName));
-
       setNodes((prevNodes) =>
         prevNodes.map((node) =>
           node.id === boundaryRef
@@ -473,7 +454,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(boundaryRef, newName);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleBoundaryDescriptionChange = useCallback((boundaryRef: string, newDescription: string): void => {
     withHistory((boundaryRef: string, newDescription: string): void => {
@@ -486,9 +467,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           }
         })
       );
-      updateYaml((content) => updateYamlField(content, 'boundaries', boundaryRef, 'description', newDescription));
     })(boundaryRef, newDescription);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleBoundaryResizeEnd = useCallback((boundaryRef: string, width: number, height: number, x?: number, y?: number): void => {
     withHistory((boundaryRef: string, width: number, height: number, x?: number, y?: number): void => {
@@ -505,15 +485,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
       
-      updateYaml((content) => {
-        let updated = updateYamlField(content, 'boundaries', boundaryRef, 'width', width);
-        updated = updateYamlField(updated, 'boundaries', boundaryRef, 'height', height);
-        if (x !== undefined) updated = updateYamlField(updated, 'boundaries', boundaryRef, 'x', x);
-        if (y !== undefined) updated = updateYamlField(updated, 'boundaries', boundaryRef, 'y', y);
-        return updated;
-      });
     })(boundaryRef, width, height, x, y);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleDataFlowLabelChange = useCallback((dataFlowRef: string, newLabel: string): void => {
     withHistory((dataFlowRef: string, newLabel: string): void => {
@@ -527,8 +500,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => updateYamlField(content, 'data_flows', dataFlowRef, 'label', newLabel));
-
       setEdges((prevEdges) =>
         prevEdges.map((edge) =>
           edge.id === dataFlowRef
@@ -537,7 +508,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         )
       );
     })(dataFlowRef, newLabel);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleDataFlowDirectionChange = useCallback((dataFlowRef: string, newDirection: Direction): void => {
     withHistory((dataFlowRef: string, newDirection: Direction): void => {
@@ -571,14 +542,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => {
-        let updated = updateYamlField(content, 'data_flows', dataFlowRef, 'direction', newDirection);
-        if (refChanged) {
-          updated = renameDataFlowRef(updated, dataFlowRef, newRef);
-        }
-        return updated;
-      });
-
       setEdges((prevEdges) =>
         prevEdges.map((edge) => {
           if (edge.id === dataFlowRef) {
@@ -600,7 +563,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
     })(dataFlowRef, newDirection);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleToggleDirectionAndReverse = useCallback((dataFlowRef: string, currentDirection: string): void => {
     if (currentDirection !== 'bidirectional') {
@@ -650,26 +613,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
 
-      updateYaml((content) => {
-        let updated = updateYamlField(content, 'data_flows', dataFlowRef, 'source', newSource);
-        updated = updateYamlField(updated, 'data_flows', dataFlowRef, 'destination', newDestination);
-        updated = updateYamlField(updated, 'data_flows', dataFlowRef, 'direction', newDirection);
-        if (newSourcePoint !== undefined) {
-          updated = updateYamlField(updated, 'data_flows', dataFlowRef, 'source_point', newSourcePoint);
-        } else {
-          updated = updateYamlField(updated, 'data_flows', dataFlowRef, 'source_point', undefined);
-        }
-        if (newDestinationPoint !== undefined) {
-          updated = updateYamlField(updated, 'data_flows', dataFlowRef, 'destination_point', newDestinationPoint);
-        } else {
-          updated = updateYamlField(updated, 'data_flows', dataFlowRef, 'destination_point', undefined);
-        }
-        if (refChanged) {
-          updated = renameDataFlowRef(updated, dataFlowRef, newRef);
-        }
-        return updated;
-      });
-
       setEdges((prevEdges) =>
         prevEdges.map((edge) => {
           if (edge.id === dataFlowRef) {
@@ -694,7 +637,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
         })
       );
     })(dataFlowRef);
-  }, [handleDataFlowDirectionChange, updateYaml, withHistory]);
+  }, [handleDataFlowDirectionChange, withHistory]);
 
   const handleThreatModelNameChange = useCallback((newName: string): void => {
     withHistory((newName: string): void => {
@@ -705,9 +648,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           }
         })
       );
-      updateYaml((content) => updateYamlTopLevelField(content, 'name', newName));
     })(newName);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleThreatModelDescriptionChange = useCallback((newDescription: string): void => {
     withHistory((newDescription: string): void => {
@@ -718,9 +660,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           }
         })
       );
-      updateYaml((content) => updateYamlTopLevelField(content, 'description', newDescription));
     })(newDescription);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleParticipantsChange = useCallback((participants: string[]): void => {
     withHistory((participants: string[]): void => {
@@ -731,9 +672,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           }
         })
       );
-      updateYaml((content) => updateYamlTopLevelStringArray(content, 'participants', participants));
     })(participants);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   // Reorder handlers - reorder arrays by ref list
   const handleReorderAssets = useCallback((newOrder: string[]): void => {
@@ -745,9 +685,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           draft.assets = newOrder.map(ref => assetMap.get(ref)!).filter(Boolean);
         })
       );
-      updateYaml((content) => reorderYamlSection(content, 'assets', newOrder));
     })(newOrder);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleReorderComponents = useCallback((newOrder: string[]): void => {
     withHistory((newOrder: string[]): void => {
@@ -758,9 +697,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           draft.components = newOrder.map(ref => componentMap.get(ref)!).filter(Boolean);
         })
       );
-      updateYaml((content) => reorderYamlSection(content, 'components', newOrder));
     })(newOrder);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleReorderThreats = useCallback((newOrder: string[]): void => {
     withHistory((newOrder: string[]): void => {
@@ -771,9 +709,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           draft.threats = newOrder.map(ref => threatMap.get(ref)!).filter(Boolean);
         })
       );
-      updateYaml((content) => reorderYamlSection(content, 'threats', newOrder));
     })(newOrder);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   const handleReorderControls = useCallback((newOrder: string[]): void => {
     withHistory((newOrder: string[]): void => {
@@ -784,9 +721,8 @@ export function useThreatModelState(): UseThreatModelStateResult {
           draft.controls = newOrder.map(ref => controlMap.get(ref)!).filter(Boolean);
         })
       );
-      updateYaml((content) => reorderYamlSection(content, 'controls', newOrder));
     })(newOrder);
-  }, [updateYaml, withHistory]);
+  }, [withHistory]);
 
   return {
     // State
@@ -802,7 +738,7 @@ export function useThreatModelState(): UseThreatModelStateResult {
     setNodes,
     setEdges,
     setThreatModel,
-    setYamlContent,
+    setYamlSource,
     setIsDraggingEdge,
     setIsDraggingNode,
     setIsEditingMode,
@@ -812,9 +748,6 @@ export function useThreatModelState(): UseThreatModelStateResult {
     nodesRef,
     edgesRef,
     arrowKeyMovedNodesRef,
-    
-    // YAML operations
-    updateYaml,
     
     // Undo/Redo
     canUndo,

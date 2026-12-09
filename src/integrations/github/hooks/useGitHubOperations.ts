@@ -12,7 +12,6 @@ import type { GitHubApiClient } from '../githubApi';
 import { isGitHubAuthError } from '../githubApi';
 import type { ModelPersistence } from '../../../hooks/useModelPersistence';
 import { generateMarkdown } from '../../../hooks/useDiagramExport';
-import { updateYamlField } from '../../../utils/yamlParser';
 import { commitToGitHub, syncWithGitHub } from '../../../api/models';
 import { ApiError, errorMessage } from '../../../api/http';
 
@@ -26,7 +25,6 @@ export interface UseGitHubOperationsOptions {
   githubMetadata: GitHubMetadata | null;
   setGitHubMetadata: (metadata: GitHubMetadata | null) => void;
   setThreatModel: (model: ThreatModel | null) => void;
-  setYamlContent: (content: string) => void;
   loadFromContent: (content: string) => void;
   requirePat: (action: GitHubAction) => Promise<GitHubApiClient | null>;
   invalidateCredentials: () => void;
@@ -36,24 +34,20 @@ export interface UseGitHubOperationsOptions {
   showToast: ShowToast;
 }
 
-/** Apply synced control statuses to both the model and the YAML text. */
-function applyControlSyncs(model: ThreatModel, yaml: string, syncs: SyncResult['controlsSynced']) {
-  let nextYaml = yaml;
-  const nextModel = produce(model, (draft) => {
+/** Apply synced control statuses to the model. */
+function applyControlSyncs(model: ThreatModel, syncs: SyncResult['controlsSynced']) {
+  return produce(model, (draft) => {
     for (const sync of syncs) {
       const control = draft.controls?.find((c) => c.ref === sync.ref);
       if (!control) continue;
       if (sync.synced && sync.newStatus && sync.newStatus !== control.status) {
         control.status = sync.newStatus;
-        nextYaml = updateYamlField(nextYaml, 'controls', sync.ref, 'status', sync.newStatus);
       }
       if (sync.issueMissing) {
         delete control.status_link;
-        nextYaml = updateYamlField(nextYaml, 'controls', sync.ref, 'status_link', undefined);
       }
     }
   });
-  return { model: nextModel, yaml: nextYaml };
 }
 
 export function useGitHubOperations({
@@ -64,7 +58,6 @@ export function useGitHubOperations({
   githubMetadata,
   setGitHubMetadata,
   setThreatModel,
-  setYamlContent,
   loadFromContent,
   requirePat,
   invalidateCredentials,
@@ -92,12 +85,10 @@ export function useGitHubOperations({
   const applySyncs = useCallback(
     (syncs: SyncResult['controlsSynced']) => {
       if (!threatModel || syncs.length === 0) return 0;
-      const next = applyControlSyncs(threatModel, yamlContent, syncs);
-      setThreatModel(next.model);
-      setYamlContent(next.yaml);
+      setThreatModel(applyControlSyncs(threatModel, syncs));
       return syncs.filter((s) => s.synced).length;
     },
-    [threatModel, yamlContent, setThreatModel, setYamlContent],
+    [threatModel, setThreatModel],
   );
 
   const handleCommitToGitHub = useCallback(async () => {

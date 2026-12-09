@@ -2,29 +2,27 @@ schema_version: '1.0'
 name: IoT System
 description: Internet of Things architecture with edge devices, gateways, cloud platform, data processing, and device management.
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: sensor_data
     name: Sensor Data
     description: Telemetry data collected from IoT devices including measurements, status information, and environmental readings.
-  
+
   - ref: device_credentials
     name: Device Credentials
     description: Authentication credentials, certificates, and keys used by IoT devices to connect to the platform.
-  
+
   - ref: firmware
     name: Firmware
     description: Embedded software running on IoT devices that can be updated remotely.
-  
+
   - ref: device_commands
     name: Device Commands
     description: Control commands and configuration updates sent from the cloud to IoT devices.
-  
+
   - ref: user_data
     name: User Data
     description: Personal information and preferences of users managing and interacting with IoT devices.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: iot_devices
     name: IoT Devices
@@ -130,7 +128,6 @@ components:
     description: Service evaluating rules and triggering actions based on device data
     assets: [sensor_data, device_commands]
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: iot_devices->edge_gateway
     source: iot_devices
@@ -268,7 +265,6 @@ data_flows:
     direction: bidirectional
     label: HTTPS
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: cloud_platform
     name: Cloud Platform
@@ -286,7 +282,6 @@ boundaries:
     height: 216
     components: [iot_devices, edge_gateway]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: device_impersonation
     name: Device Impersonation
@@ -418,7 +413,6 @@ threats:
     affected_components: [iot_devices, edge_gateway]
     affected_assets: [device_credentials, sensor_data]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: device_certificates
     name: Device Certificates

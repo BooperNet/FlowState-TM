@@ -20,14 +20,12 @@ describe('useUndoRedo', () => {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'test',
     };
 
     const snapshot2: StateSnapshot = {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'test2',
     };
 
     act(() => {
@@ -47,14 +45,12 @@ describe('useUndoRedo', () => {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state1',
     };
 
     const snapshot2: StateSnapshot = {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state2',
     };
 
     act(() => {
@@ -79,14 +75,12 @@ describe('useUndoRedo', () => {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state1',
     };
 
     const snapshot2: StateSnapshot = {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state2',
     };
 
     act(() => {
@@ -124,21 +118,18 @@ describe('useUndoRedo', () => {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state1',
     };
 
     const snapshot2: StateSnapshot = {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state2',
     };
 
     const snapshot3: StateSnapshot = {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'state3',
     };
 
     act(() => {
@@ -160,7 +151,6 @@ describe('useUndoRedo', () => {
       threatModel: null,
       nodes: [],
       edges: [],
-      yamlContent: 'test',
     };
 
     act(() => {
@@ -184,7 +174,6 @@ describe('useUndoRedo', () => {
           threatModel: null,
           nodes: [],
           edges: [],
-          yamlContent: `state${i}`,
         });
       });
     }

@@ -10,7 +10,6 @@ export interface StateSnapshot {
   threatModel: ThreatModel | null;
   nodes: any[];
   edges: any[];
-  yamlContent: string;
 }
 
 export interface UseUndoRedoResult {
