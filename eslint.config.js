@@ -33,7 +33,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['server/**/*.ts', 'scripts/**/*.mjs', '*.config.ts'],
+    files: ['server/**/*.ts', 'scripts/**/*.mjs', '*.config.{js,ts}'],
     languageOptions: { globals: globals.node },
   },
 ])
