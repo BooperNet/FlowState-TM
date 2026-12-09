@@ -25,7 +25,7 @@ async function authorize(t: TestApp, who = ALICE, stateFor = who) {
   return { authorizeUrl: url, location: String(done.headers.location), state };
 }
 
-async function connected(routes: Routes = [], grant = tokenGrant()) {
+async function connected(routes: Routes = [], grant: Routes[number][1] = tokenGrant()) {
   const stub = stubFetch([['POST /login/oauth/access_token', grant], ['GET /user', user], ...routes]);
   const t = await makeApp(stub.fn);
   const { location } = await authorize(t);
