@@ -42,7 +42,7 @@ Define threat models in human-readable YAML format with a clear schema for:
 - **Saved automatically**: models live on the FlowState server under your account, with autosave and conflict detection across tabs and devices
 - **Import and export**: import YAML files (or drag them onto the window); download YAML, or a ZIP with the YAML, a diagram PNG, and a Markdown report
 - **Share links**: a link to a snapshot that gives whoever opens it their own copy
-- **GitHub**: load from and commit to `.threat-models/` in your repositories, and sync control statuses from linked issues. Tokens are stored encrypted on the server and never reach the browser.
+- **GitHub**: load from and commit to `.threat-models/` in your repositories, and sync control statuses from linked issues. You connect through the FlowState GitHub App: no tokens to create, and the short-lived tokens stay encrypted on the server.
 - **Templates**: start from pre-built examples
 
 ### 📥 Export Options
@@ -125,9 +125,9 @@ This fork adds a backend to what was originally a frontend-only app.
 | API server | `server/` | Fastify on Node 22+, SQLite via `node:sqlite` |
 | Shared | `shared/` | API wire types and GitHub domain config used by both |
 
-- **Identity**: the server sits behind Cloudflare Access and verifies the `Cf-Access-Jwt-Assertion` JWT (issuer, audience, email allowlist). Every model and token is scoped to the verified email.
+- **Identity**: the server sits behind Cloudflare Access and verifies the `Cf-Access-Jwt-Assertion` JWT (issuer, audience, email allowlist). Every model and GitHub connection is scoped to the verified email.
 - **Models**: stored in SQLite with a version number. Saves send the version they were based on; a stale save gets `409` and the editor offers keep mine / load newer / save a copy.
-- **GitHub**: personal access tokens are validated for the requested action, then stored encrypted (AES-256-GCM, bound to user and domain) and only used server-side. The browser calls `/api/github/...`; owner, repo, path, and ref are validated before they reach a GitHub URL.
+- **GitHub**: a GitHub App's user authorization (OAuth web flow with PKCE, `state` bound to the signed-in user). The server stores the 8-hour access token and the refresh token encrypted (AES-256-GCM, bound to user and domain), refreshes them, and only uses them server-side. GitHub limits them to the App's permissions and the repositories it's installed on. The browser calls `/api/github/...`; owner, repo, path, and ref are validated before they reach a GitHub URL.
 - **Sharing**: `POST /api/models/:id/shares` stores a snapshot; `/s/<token>` copies it into the visitor's models.
 - **Security headers**: strict CSP without `unsafe-eval` (the JSON Schema validator is precompiled), `frame-ancestors 'none'`, and a custom-header CSRF check on every write.
 
@@ -157,22 +157,40 @@ After editing `threat_model.schema.json`, run `npm run generate:validator`; a te
 | `CF_ACCESS_AUD` / `_FILE` | | Access application audience tag |
 | `ALLOWED_EMAILS` / `_FILE` | | Comma or whitespace separated allowlist |
 | `SECRET_KEY` / `_FILE` | | 32 random bytes, base64. Encrypts stored GitHub tokens. Required in `access` mode; generate with `openssl rand -base64 32` |
+| `GITHUB_APP_CLIENT_ID` / `_FILE` | | GitHub App client ID. Set all three `GITHUB_APP_*` values or none; without them GitHub features are off |
+| `GITHUB_APP_CLIENT_SECRET` / `_FILE` | | GitHub App client secret |
+| `GITHUB_APP_SLUG` | | The App's slug (`github.com/apps/<slug>`), for the install link |
+| `GITHUB_APP_REDIRECT_URI` | | Optional. Defaults to the App's first callback URL; set it when running on another host (e.g. `http://127.0.0.1:5173/api/github/callback` in dev) |
 | `DATA_DIR` | `.data` | SQLite database location |
 | `WEB_ROOT` | `dist/web` | Built client; empty for API only |
 | `HOST` / `PORT` | `0.0.0.0` / `8080` | Listen address |
 
 Variables ending in `_FILE` read the value from a file (for Podman/Docker secrets).
 
+### GitHub App
+
+Create a GitHub App (Settings → Developer settings → GitHub Apps → New GitHub App):
+
+- **Callback URL:** `https://<host>/api/github/callback`. Turn on **Expire user authorization tokens**; leave **Request user authorization (OAuth) during installation** off.
+- **Setup URL:** `https://<host>/github-connected.html`, with **Redirect on update** on, so FlowState refreshes its repository list after you change the App's repositories.
+- **Webhook:** off.
+- **Repository permissions:** Contents read and write, Issues read-only (Metadata read-only is added automatically). No account permissions.
+- **Where can this GitHub App be installed:** any account, if you want to use it on repositories outside the account that owns it.
+
+Then generate a client secret and store the client ID and secret as `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET`. Each user connects from FlowState and installs the App on the repositories it may reach.
+
 ## Deployment
 
-`Containerfile` builds a non-root image; `compose.yaml` runs it read-only with all capabilities dropped, secrets from Podman, and the database on the `flowstate-data` volume. Back up that volume and keep `SECRET_KEY` safe: losing the key only means stored GitHub tokens must be re-entered.
+`Containerfile` builds a non-root image; `compose.yaml` runs it read-only with all capabilities dropped, secrets from Podman, and the database on the `flowstate-data` volume. Back up that volume and keep `SECRET_KEY` safe: losing the key only means users must connect GitHub again.
 
-The container listens on port 8080 and is meant to be reached only through Cloudflare Tunnel with an Access application in front of it. To expose it, create the Access application and the Tunnel route first, then create the three secrets:
+The container listens on port 8080 and is meant to be reached only through Cloudflare Tunnel with an Access application in front of it. To expose it, create the Access application and the Tunnel route first, then create the secrets:
 
 ```bash
 printf '%s' "<access aud tag>"     | podman secret create flowstate_access_aud -
 printf '%s' "you@example.com"      | podman secret create flowstate_allowed_emails -
 openssl rand -base64 32 | tr -d '\n' | podman secret create flowstate_secret_key -
+printf '%s' "<app client id>"      | podman secret create flowstate_github_client_id -
+printf '%s' "<app client secret>"  | podman secret create flowstate_github_client_secret -
 podman compose up -d --build
 ```
 

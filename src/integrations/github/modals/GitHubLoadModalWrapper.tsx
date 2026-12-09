@@ -10,16 +10,16 @@ export interface GitHubLoadModalWrapperProps {
   onFileSelect: (content: string, metadata: GitHubMetadata) => void;
   onBack: () => void;
   onError: (error: string) => void;
-  requirePat: (action: GitHubAction) => Promise<GitHubApiClient | null>;
+  requireConnection: (action: GitHubAction) => Promise<GitHubApiClient | null>;
 }
 
-/** Makes sure a token is stored for the domain (prompting if not), then shows the file browser. */
-export function GitHubLoadModalWrapper({ domain, onFileSelect, onBack, onError, requirePat }: GitHubLoadModalWrapperProps) {
+/** Makes sure GitHub is connected for the domain (prompting if not), then shows the file browser. */
+export function GitHubLoadModalWrapper({ domain, onFileSelect, onBack, onError, requireConnection }: GitHubLoadModalWrapperProps) {
   const [client, setClient] = React.useState<GitHubApiClient | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
-    requirePat('load')
+    requireConnection('load')
       .then((c) => {
         if (cancelled) return;
         if (c) setClient(c);
@@ -33,7 +33,7 @@ export function GitHubLoadModalWrapper({ domain, onFileSelect, onBack, onError, 
     return () => {
       cancelled = true;
     };
-  }, [domain, requirePat, onBack, onError]);
+  }, [domain, requireConnection, onBack, onError]);
 
   if (!client) {
     return (

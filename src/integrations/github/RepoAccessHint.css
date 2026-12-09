@@ -1,0 +1,17 @@
+.repo-access-hint {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.repo-access-hint a {
+  color: var(--accent-color);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.repo-access-hint a:hover {
+  text-decoration: underline;
+}

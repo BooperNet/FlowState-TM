@@ -39,6 +39,22 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (owner, domain)
   ) STRICT;
   `,
+  // GitHub App user tokens replace pasted PATs. Stored PATs are dropped:
+  // users reconnect through the App.
+  `
+  DELETE FROM github_credentials;
+  ALTER TABLE github_credentials ADD COLUMN refresh_enc BLOB;
+  ALTER TABLE github_credentials ADD COLUMN expires_at INTEGER;
+  ALTER TABLE github_credentials ADD COLUMN refresh_expires_at INTEGER;
+
+  CREATE TABLE github_oauth_states (
+    state       TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,
+    domain      TEXT NOT NULL,
+    verifier    TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export type Db = DatabaseSync;

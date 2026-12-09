@@ -1,18 +1,19 @@
 /**
  * Browser-side GitHub client. Every call goes to the FlowState API, which
- * holds the user's token and talks to GitHub; the token never reaches here.
+ * holds the user's GitHub App token and talks to GitHub; the token never
+ * reaches here.
  *
  * Method names and return shapes match what the modals expect, so they don't
  * care whether GitHub is reached directly or through the server.
  */
 import type { GitHubDomain } from '@shared/github/domains';
 import type { GitHubBranch, GitHubRepository } from '@shared/github/types';
-import type { GitHubCredentialInfo, GitHubCredentialRequest, GitHubThreatModelFile } from '@shared/api';
+import type { GitHubAppInfo, GitHubCredentialInfo, GitHubThreatModelFile } from '@shared/api';
 import { api, ApiError } from '../../api/http';
 
 export { ApiError as GitHubApiError };
 
-/** True when the server has no usable token for the domain (none stored, or GitHub rejected it). */
+/** True when the server has no usable token for the domain (not connected, or GitHub rejected it). */
 export function isGitHubAuthError(err: unknown): boolean {
   return err instanceof ApiError && (err.code === 'github_not_connected' || err.code === 'github_unauthorized');
 }
@@ -68,17 +69,44 @@ export class GitHubApiClient {
   }
 }
 
-// ── Stored credentials ───────────────────────────────────────────────────────
+// ── Connection ───────────────────────────────────────────────────────────────
 
 export async function listCredentials(): Promise<GitHubCredentialInfo[]> {
   return (await api<{ credentials: GitHubCredentialInfo[] }>('GET', '/github/credentials')).credentials;
 }
 
-/** Validate a token for `action` on the server and store it. Throws ApiError (422) if permissions are missing. */
-export function storeCredential(domain: GitHubDomain, body: GitHubCredentialRequest): Promise<GitHubCredentialInfo> {
-  return api('PUT', `/github/credentials/${encodeURIComponent(domain)}`, { body });
-}
-
+/** Disconnect: the server revokes the token on GitHub and forgets it. */
 export function deleteCredential(domain: GitHubDomain): Promise<void> {
   return api('DELETE', `/github/credentials/${encodeURIComponent(domain)}`);
+}
+
+let appInfo: Promise<GitHubAppInfo> | null = null;
+
+/** Whether a GitHub App is configured, and its install link. Cached for the page's lifetime. */
+export function getGitHubAppInfo(): Promise<GitHubAppInfo> {
+  appInfo ??= api<GitHubAppInfo>('GET', '/github/app').catch((err: unknown) => {
+    appInfo = null;
+    throw err;
+  });
+  return appInfo;
+}
+
+/**
+ * Open GitHub's authorization page in a new tab. The tab ends on
+ * /github-connected.html, which reports back through onGitHubConnectEvent.
+ */
+export function openGitHubConnect(domain: GitHubDomain): void {
+  window.open(`/api/github/connect/${encodeURIComponent(domain)}`, '_blank');
+}
+
+export type GitHubConnectStatus = 'connected' | 'installed' | 'denied' | 'expired' | 'failed';
+
+/** Outcomes reported by the GitHub landing tab. Returns an unsubscribe function. */
+export function onGitHubConnectEvent(handler: (status: GitHubConnectStatus) => void): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {};
+  const channel = new BroadcastChannel('flowstate-github');
+  channel.onmessage = (e: MessageEvent<{ status?: GitHubConnectStatus }>) => {
+    if (e.data?.status) handler(e.data.status);
+  };
+  return () => channel.close();
 }

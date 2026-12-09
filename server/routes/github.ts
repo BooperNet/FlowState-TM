@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { GitHubMetadata, CommitFile } from '@shared/github/types';
 import type { ConflictResponse, GitHubCommitResponse } from '@shared/api';
 import type { CredentialStore, ModelStore } from '../store.ts';
+import { GitHubAuthorizationError, type GitHubAppAuth } from '../githubApp.ts';
 import { DomainSchema, HttpError, ModelIdSchema, parseBody } from '../http.ts';
 import { GitHubClient, type FetchFn } from '../github.ts';
 import { syncWithGitHub } from '../githubSync.ts';
@@ -16,10 +17,14 @@ const PageQuery = z.object({ page: z.coerce.number().int().min(1).max(1000).defa
 const RefQuery = z.object({ ref: z.string().min(1).max(255) });
 const FileQuery = z.object({ path: z.string().min(1).max(1024), ref: z.string().min(1).max(255).optional() });
 
-const CredentialBody = z.object({
-  token: z.string().trim().min(1).max(512),
-  action: z.enum(['load', 'commit', 'create-issue', 'sync']).default('load'),
+const CallbackQuery = z.object({
+  code: z.string().min(1).max(512).optional(),
+  state: z.string().min(1).max(128).optional(),
+  error: z.string().max(200).optional(),
 });
+
+/** Static page that tells other FlowState tabs the outcome, then closes itself. */
+const DONE_PAGE = '/github-connected.html';
 
 const CommitBody = z.object({
   domain: DomainSchema,
@@ -43,37 +48,54 @@ export function registerGitHubRoutes(
   app: FastifyInstance,
   models: ModelStore,
   credentials: CredentialStore,
+  appAuth: GitHubAppAuth,
   fetchFn: FetchFn = fetch,
 ): void {
-  const clientFor = (owner: string, domain: string): GitHubClient => {
-    const token = credentials.getToken(owner, domain);
-    if (!token) throw new HttpError(401, 'github_not_connected', `No GitHub token stored for ${domain}`, { domain });
-    return new GitHubClient(token, domain, fetchFn);
+  const clientFor = async (owner: string, domain: string): Promise<GitHubClient> => {
+    const token = await appAuth.accessToken(owner, domain);
+    // A rejected token was revoked on GitHub: forget it so the UI asks to reconnect.
+    return new GitHubClient(token, domain, fetchFn, () => credentials.delete(owner, domain));
   };
 
-  // ── Credentials ───────────────────────────────────────────────────────────
+  // ── Connection (GitHub App user authorization) ────────────────────────────
+
+  app.get('/api/github/app', async () => appAuth.info());
 
   app.get('/api/github/credentials', async (req) => ({ credentials: credentials.list(req.userEmail) }));
 
-  /** Validate the token against GitHub for the requested action, then store it encrypted. */
-  app.put('/api/github/credentials/:domain', async (req, reply) => {
+  /**
+   * Opened as a top-level navigation (new tab): redirects to GitHub's consent
+   * page. The state is bound to the signed-in user.
+   */
+  app.get('/api/github/connect/:domain', async (req, reply) => {
     const { domain } = parseBody(DomainParams, req.params);
-    const { token, action } = parseBody(CredentialBody, req.body);
-    const result = await new GitHubClient(token, domain, fetchFn).validateForAction(action);
-    if (!result.valid || !result.user) {
-      return reply.code(422).send({
-        error: 'github_token_rejected',
-        message: 'Token is missing required permissions',
-        missingPermissions: result.missingPermissions,
-        tokenType: result.tokenType,
-      });
+    return reply.redirect(appAuth.authorizeUrl(req.userEmail, domain));
+  });
+
+  /** GitHub redirects here after consent. Always ends on DONE_PAGE with a status. */
+  app.get('/api/github/callback', async (req, reply) => {
+    const done = (status: string) => reply.redirect(`${DONE_PAGE}?status=${status}`);
+    const query = CallbackQuery.safeParse(req.query);
+    if (!query.success) return done('failed');
+    const { code, state, error } = query.data;
+    if (error === 'access_denied') return done('denied');
+    if (error || !code || !state) return done('failed');
+    try {
+      await appAuth.completeAuthorization(req.userEmail, code, state);
+      return done('connected');
+    } catch (err) {
+      if (err instanceof GitHubAuthorizationError) {
+        req.log.warn({ reason: err.message }, 'github authorization failed');
+        return done('expired');
+      }
+      req.log.error({ err }, 'github authorization failed');
+      return done('failed');
     }
-    return credentials.put(req.userEmail, domain, result.user.login, token);
   });
 
   app.delete('/api/github/credentials/:domain', async (req, reply) => {
     const { domain } = parseBody(DomainParams, req.params);
-    credentials.delete(req.userEmail, domain);
+    await appAuth.disconnect(req.userEmail, domain);
     return reply.code(204).send();
   });
 
@@ -82,36 +104,36 @@ export function registerGitHubRoutes(
   app.get('/api/github/:domain/repos', async (req) => {
     const { domain } = parseBody(DomainParams, req.params);
     const { page } = parseBody(PageQuery, req.query);
-    const repos = await clientFor(req.userEmail, domain).listAccessibleRepositories(page);
+    const repos = await (await clientFor(req.userEmail, domain)).listAccessibleRepositories(page);
     return { repos, hasNext: repos.length === 100 };
   });
 
   app.get('/api/github/:domain/repos/:owner/:repo', async (req) => {
     const { domain, owner, repo } = parseBody(RepoParams, req.params);
-    return clientFor(req.userEmail, domain).getRepository(owner, repo);
+    return (await clientFor(req.userEmail, domain)).getRepository(owner, repo);
   });
 
   app.get('/api/github/:domain/repos/:owner/:repo/branches', async (req) => {
     const { domain, owner, repo } = parseBody(RepoParams, req.params);
-    return { branches: await clientFor(req.userEmail, domain).listBranches(owner, repo) };
+    return { branches: await (await clientFor(req.userEmail, domain)).listBranches(owner, repo) };
   });
 
   app.get('/api/github/:domain/repos/:owner/:repo/threat-models', async (req) => {
     const { domain, owner, repo } = parseBody(RepoParams, req.params);
     const { ref } = parseBody(RefQuery, req.query);
-    return { files: await clientFor(req.userEmail, domain).listThreatModels(owner, repo, ref) };
+    return { files: await (await clientFor(req.userEmail, domain)).listThreatModels(owner, repo, ref) };
   });
 
   app.get('/api/github/:domain/repos/:owner/:repo/file', async (req) => {
     const { domain, owner, repo } = parseBody(RepoParams, req.params);
     const { path, ref } = parseBody(FileQuery, req.query);
-    return clientFor(req.userEmail, domain).getFileContent(owner, repo, path, ref);
+    return (await clientFor(req.userEmail, domain)).getFileContent(owner, repo, path, ref);
   });
 
   app.get('/api/github/:domain/repos/:owner/:repo/file-sha', async (req) => {
     const { domain, owner, repo } = parseBody(RepoParams, req.params);
     const { path, ref } = parseBody(FileQuery, req.query);
-    return { sha: await clientFor(req.userEmail, domain).getFileSha(owner, repo, path, ref) };
+    return { sha: await (await clientFor(req.userEmail, domain)).getFileSha(owner, repo, path, ref) };
   });
 
   // ── Model-bound operations ────────────────────────────────────────────────
@@ -131,7 +153,7 @@ export function registerGitHubRoutes(
       return reply.code(409).send({ error: 'conflict', current: model } satisfies ConflictResponse);
     }
     const name = readName(body.content) ?? 'Untitled';
-    const client = clientFor(owner, body.domain);
+    const client = await clientFor(owner, body.domain);
 
     let fileSha: string;
     let commitSha: string;
@@ -175,6 +197,6 @@ export function registerGitHubRoutes(
     const model = models.get(req.userEmail, id);
     if (!model) throw new HttpError(404, 'not_found');
     if (!model.github) throw new HttpError(400, 'not_linked', 'This model is not linked to a GitHub file');
-    return syncWithGitHub(clientFor(req.userEmail, model.github.domain), model.github, validateModel(model.content));
+    return syncWithGitHub(await clientFor(req.userEmail, model.github.domain), model.github, validateModel(model.content));
   });
 }

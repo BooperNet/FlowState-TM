@@ -26,7 +26,7 @@ export interface UseGitHubOperationsOptions {
   setGitHubMetadata: (metadata: GitHubMetadata | null) => void;
   setThreatModel: (model: ThreatModel | null) => void;
   loadFromContent: (content: string) => void;
-  requirePat: (action: GitHubAction) => Promise<GitHubApiClient | null>;
+  requireConnection: (action: GitHubAction) => Promise<GitHubApiClient | null>;
   invalidateCredentials: () => void;
   closeSettingsModal: () => void;
   captureDiagram: (scale: number) => Promise<string | null | undefined>;
@@ -59,7 +59,7 @@ export function useGitHubOperations({
   setGitHubMetadata,
   setThreatModel,
   loadFromContent,
-  requirePat,
+  requireConnection,
   invalidateCredentials,
   closeSettingsModal,
   captureDiagram,
@@ -92,8 +92,8 @@ export function useGitHubOperations({
   );
 
   const handleCommitToGitHub = useCallback(async () => {
-    if (await requirePat('commit')) setShowCommitModal(true);
-  }, [requirePat]);
+    if (await requireConnection('commit')) setShowCommitModal(true);
+  }, [requireConnection]);
 
   /** Called by the commit modal. Throws so the modal can show the error inline. */
   const handleCommit = useCallback(
@@ -154,7 +154,7 @@ export function useGitHubOperations({
       return;
     }
     closeSettingsModal();
-    if (!(await requirePat('sync'))) return;
+    if (!(await requireConnection('sync'))) return;
     try {
       // Sync reads the saved model, so make sure it is current.
       if (!(await persistence.flush())) throw new Error('the model has unsaved changes that could not be saved');
@@ -175,14 +175,14 @@ export function useGitHubOperations({
     } catch (err) {
       reportError('Failed to sync', err);
     }
-  }, [githubMetadata, threatModel, modelId, closeSettingsModal, requirePat, persistence, applySyncs, reportError, showToast]);
+  }, [githubMetadata, threatModel, modelId, closeSettingsModal, requireConnection, persistence, applySyncs, reportError, showToast]);
 
   /** The file changed on GitHub and the user chose to load it. */
   const handleSyncModalConfirm = useCallback(async () => {
     setShowSyncModal(false);
     if (!githubMetadata) return;
     try {
-      const client = await requirePat('load');
+      const client = await requireConnection('load');
       if (!client) return;
       const { owner, repository, path, branch } = githubMetadata;
       const { content, sha } = await client.getFileContent(owner, repository, path, branch);
@@ -192,7 +192,7 @@ export function useGitHubOperations({
     } catch (err) {
       reportError('Failed to load latest version', err);
     }
-  }, [githubMetadata, requirePat, loadFromContent, setGitHubMetadata, reportError, showToast]);
+  }, [githubMetadata, requireConnection, loadFromContent, setGitHubMetadata, reportError, showToast]);
 
   /** Keep the local file, but still apply the control statuses. */
   const handleSyncModalCancel = useCallback(() => {
@@ -208,7 +208,7 @@ export function useGitHubOperations({
     handleCommitToGitHub,
     handleCommitModalClose: useCallback(() => setShowCommitModal(false), []),
     handleCommit,
-    getCommitApiClient: useCallback(() => requirePat('commit'), [requirePat]),
+    getCommitApiClient: useCallback(() => requireConnection('commit'), [requireConnection]),
     handleSyncWithGitHub,
     handleSyncModalConfirm,
     handleSyncModalCancel,

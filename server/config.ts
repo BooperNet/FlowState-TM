@@ -5,6 +5,19 @@ export type AuthConfig =
   | { mode: 'access'; teamDomain: string; audience: string; allowedEmails: Set<string> }
   | { mode: 'dev'; email: string };
 
+/**
+ * GitHub App used to act on GitHub as the signed-in user (user access
+ * tokens). Null when not configured: GitHub features then answer 503.
+ */
+export interface GitHubAppConfig {
+  clientId: string;
+  clientSecret: string;
+  /** App slug from github.com/apps/<slug>, for the install link. */
+  slug: string;
+  /** Sent as redirect_uri when set; otherwise GitHub uses the App's first callback URL. */
+  redirectUri: string | null;
+}
+
 export interface Config {
   host: string;
   port: number;
@@ -16,6 +29,7 @@ export interface Config {
    * main.ts generates or loads one from dataDir.
    */
   secretKey: Buffer | null;
+  githubApp: GitHubAppConfig | null;
   /** Built web client. Null disables static serving (API-only, e.g. `vite dev`). */
   webRoot: string | null;
   logLevel: string;
@@ -38,6 +52,20 @@ export function parseSecretKey(value: string): Buffer {
   const key = Buffer.from(value, 'base64');
   if (key.length !== 32) throw new Error('SECRET_KEY must be 32 bytes, base64-encoded');
   return key;
+}
+
+function loadGitHubApp(env: NodeJS.ProcessEnv): GitHubAppConfig | null {
+  const clientId = fromEnvOrFile(env, 'GITHUB_APP_CLIENT_ID');
+  const clientSecret = fromEnvOrFile(env, 'GITHUB_APP_CLIENT_SECRET');
+  const slug = env.GITHUB_APP_SLUG?.trim();
+  if (!clientId && !clientSecret && !slug) return null;
+  if (!clientId || !clientSecret || !slug) {
+    throw new Error('GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET and GITHUB_APP_SLUG must be set together');
+  }
+  if (!/^[a-z0-9-]{1,100}$/.test(slug)) throw new Error('GITHUB_APP_SLUG must be the app slug from github.com/apps/<slug>');
+  const redirectUri = env.GITHUB_APP_REDIRECT_URI?.trim() || null;
+  if (redirectUri && !/^https?:\/\//.test(redirectUri)) throw new Error('GITHUB_APP_REDIRECT_URI must be an http(s) URL');
+  return { clientId, clientSecret, slug, redirectUri };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -73,6 +101,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secret = fromEnvOrFile(env, 'SECRET_KEY');
   if (!secret && auth.mode === 'access') throw new Error('missing required env SECRET_KEY');
 
+  const githubApp = loadGitHubApp(env);
+
   const webRoot = env.WEB_ROOT === '' ? null : resolve(env.WEB_ROOT ?? 'dist/web');
 
   return {
@@ -81,6 +111,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     auth,
     dataDir: resolve(env.DATA_DIR ?? '.data'),
     secretKey: secret ? parseSecretKey(secret) : null,
+    githubApp,
     webRoot,
     logLevel: env.LOG_LEVEL ?? 'info',
   };

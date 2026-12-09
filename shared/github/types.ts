@@ -21,16 +21,6 @@ export interface GitHubMetadata {
 }
 
 /**
- * PAT storage configuration
- */
-export interface PatConfig {
-  token: string;
-  domain: GitHubDomain;
-  storedAt: number;
-  persistInSession: boolean;
-}
-
-/**
  * GitHub API response types
  */
 
@@ -59,6 +49,7 @@ export interface GitHubRepository {
     login: string;
     type: string;
   };
+  updated_at?: string;
 }
 
 export interface GitHubSearchRepositoriesResponse {
@@ -138,7 +129,7 @@ export interface GitHubError {
 }
 
 /**
- * Action types for PAT modal context
+ * What the user was doing when FlowState asked them to connect GitHub.
  */
 export type GitHubAction =
   | 'load' // Loading threat model from repo
@@ -152,34 +143,6 @@ export const ACTION_DESCRIPTIONS: Record<GitHubAction, string> = {
   'create-issue': 'Create a GitHub issue',
   sync: 'Sync with GitHub repository',
 };
-
-export const ACTION_REQUIRED_SCOPES: Record<GitHubAction, string[]> = {
-  load: ['Contents (Read)'],
-  commit: ['Contents (Read & Write)'],
-  'create-issue': ['Issues (Write)'],
-  sync: ['Contents (Read)', 'Issues (Read)'],
-};
-
-/**
- * Required classic PAT scopes per action.
- * Each entry is an array of scope groups (OR logic within a group).
- */
-export const CLASSIC_REQUIRED_SCOPES: Record<GitHubAction, string[][]> = {
-  load: [['repo', 'public_repo']],
-  commit: [['repo']],
-  'create-issue': [['repo']],
-  sync: [['repo']],
-};
-
-/**
- * Result of validating a PAT's permissions for a specific action
- */
-export interface TokenValidationResult {
-  valid: boolean;
-  user?: GitHubUser;
-  missingPermissions: string[];
-  tokenType: 'classic' | 'fine-grained' | 'unknown';
-}
 
 /**
  * Git Data API types - for multi-file atomic commits

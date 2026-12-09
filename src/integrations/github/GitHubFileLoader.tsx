@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { PatModal } from './modals/PatModal';
+import { ConnectModal } from './modals/ConnectModal';
 import { useGitHubIntegration } from './hooks/useGitHubIntegration';
 import type { GitHubMetadata } from '@shared/github/types';
 import { useModelActions } from '../../hooks/useModelActions';
@@ -12,7 +12,7 @@ const NAME_RE = /^[A-Za-z0-9_.-]{1,100}$/;
 /**
  * Deep link `/github/:owner/:repo/:filename?branch=<branch>`: imports
  * `.threat-models/<filename>.yaml` from the repository as a new model and
- * opens it. Prompts for a token first if none is stored.
+ * opens it. Asks to connect GitHub first if needed.
  */
 export default function GitHubFileLoader(): React.JSX.Element {
   const { owner = '', repo = '', filename = '' } = useParams<{ owner: string; repo: string; filename: string }>();
@@ -20,7 +20,7 @@ export default function GitHubFileLoader(): React.JSX.Element {
   const branchParam = searchParams.get('branch') || undefined;
   const { createAndOpen } = useModelActions();
   const github = useGitHubIntegration();
-  const { requirePat } = github;
+  const { requireConnection } = github;
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -30,9 +30,9 @@ export default function GitHubFileLoader(): React.JSX.Element {
     if (!valid || started.current) return;
     started.current = true;
     (async () => {
-      const client = await requirePat('load');
+      const client = await requireConnection('load');
       if (!client) {
-        setError('A GitHub token is needed to open this file.');
+        setError('Connect GitHub to open this file.');
         return;
       }
       const path = `.threat-models/${filename}.yaml`;
@@ -49,7 +49,7 @@ export default function GitHubFileLoader(): React.JSX.Element {
         );
       }
     })();
-  }, [valid, owner, repo, filename, branchParam, requirePat, createAndOpen]);
+  }, [valid, owner, repo, filename, branchParam, requireConnection, createAndOpen]);
 
   if (!valid) return <FullPageMessage error>Invalid GitHub link.</FullPageMessage>;
   if (error) return <FullPageMessage error>{error}</FullPageMessage>;
@@ -57,15 +57,15 @@ export default function GitHubFileLoader(): React.JSX.Element {
   return (
     <>
       <FullPageMessage>Loading {owner}/{repo} from GitHub…</FullPageMessage>
-      {github.isPatModalOpen && github.patModalAction && (
-        <PatModal
-          action={github.patModalAction}
+      {github.isConnectModalOpen && github.connectAction && (
+        <ConnectModal
+          action={github.connectAction}
           domain={github.domain}
-          onSubmit={github.submitPat}
-          onCancel={github.closePatModal}
+          onConnect={github.startConnect}
+          onCancel={github.closeConnectModal}
           onChangeDomain={github.setDomain}
-          isValidating={github.isValidatingPat}
-          error={github.patError || undefined}
+          isConnecting={github.isConnecting}
+          error={github.connectError || undefined}
         />
       )}
     </>

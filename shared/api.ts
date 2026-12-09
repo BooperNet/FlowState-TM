@@ -64,10 +64,12 @@ export interface GitHubCredentialInfo {
   createdAt: number;
 }
 
-export interface GitHubCredentialRequest {
-  token: string;
-  /** Action whose permissions the token is checked against before storing. */
-  action?: 'load' | 'commit' | 'create-issue' | 'sync';
+/** How the browser reaches the GitHub App. */
+export interface GitHubAppInfo {
+  /** False when the server has no GitHub App configured. */
+  configured: boolean;
+  /** Where to install the App on more accounts or repositories. */
+  installUrl: string | null;
 }
 
 export interface GitHubThreatModelFile {

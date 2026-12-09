@@ -115,18 +115,18 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
   const {
     domain: githubDomain,
     githubMetadata,
-    isPatModalOpen,
+    isConnectModalOpen,
     isSettingsModalOpen,
-    patModalAction,
-    patError,
-    isValidatingPat,
+    connectAction,
+    connectError,
+    isConnecting,
     setDomain: setGitHubDomain,
     setGitHubMetadata,
-    closePatModal,
+    closeConnectModal,
     openSettingsModal,
     closeSettingsModal,
-    submitPat,
-    requirePat,
+    startConnect,
+    requireConnection,
     invalidateCredentials,
   } = useGitHubIntegration(model.github);
 
@@ -416,7 +416,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     setGitHubMetadata,
     setThreatModel,
     loadFromContent,
-    requirePat,
+    requireConnection,
     invalidateCredentials,
     closeSettingsModal,
     captureDiagram,
@@ -707,14 +707,14 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
         onOpenModel={openModel}
         conflictHandlers={conflictHandlers}
         showToast={showToast}
-        isPatModalOpen={isPatModalOpen}
-        patModalAction={patModalAction}
+        isConnectModalOpen={isConnectModalOpen}
+        connectAction={connectAction}
         githubDomain={githubDomain}
-        onSubmitPat={submitPat}
-        onClosePatModal={closePatModal}
+        onStartConnect={startConnect}
+        onCloseConnectModal={closeConnectModal}
         onChangeDomain={setGitHubDomain}
-        isValidatingPat={isValidatingPat}
-        patError={patError}
+        isConnecting={isConnecting}
+        connectError={connectError}
         isSettingsModalOpen={isSettingsModalOpen}
         githubMetadata={githubMetadata}
         onCloseSettingsModal={closeSettingsModal}
@@ -729,7 +729,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
         getCommitApiClient={getCommitApiClient}
         onCommitModalClose={handleCommitModalClose}
         onCommit={handleCommit}
-        requirePat={requirePat}
+        requireConnection={requireConnection}
         isDarkMode={isDarkMode}
         onDarkModeChange={setIsDarkMode}
         onGenerateShareLink={handleGenerateShareLink}
