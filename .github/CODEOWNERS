@@ -1,0 +1,23 @@
+# Changes to these files need the owner's review, also in automatic merges:
+# they affect how code is checked, built or run, or what agents are told.
+/.github/              @bjornarfl
+Containerfile          @bjornarfl
+.containerignore       @bjornarfl
+/compose.yaml          @bjornarfl
+package.json           @bjornarfl
+package-lock.json      @bjornarfl
+.npmrc                 @bjornarfl
+tsconfig*.json         @bjornarfl
+vite.config.*          @bjornarfl
+vite.server.config.*   @bjornarfl
+vitest.config.*        @bjornarfl
+eslint.config.*        @bjornarfl
+CLAUDE.md              @bjornarfl
+AGENTS.md              @bjornarfl
+.claude/               @bjornarfl
+/scripts/              @bjornarfl
+# Sign-in, storage and the server that holds GitHub tokens.
+/server/               @bjornarfl
+/shared/               @bjornarfl
+# The precompiled schema validator runs on every model.
+/src/utils/yaml/threatModelValidator.generated.*  @bjornarfl
