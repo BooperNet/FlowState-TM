@@ -78,7 +78,7 @@
   background-color: var(--bg-hover);
 }
 
-.external-change-actions {
+.conflict-actions {
   flex-wrap: wrap;
 }
 

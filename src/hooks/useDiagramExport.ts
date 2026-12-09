@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 import { toSvg } from 'html-to-image';
 import JSZip from 'jszip';
 import type { ThreatModel } from '../types/threatModel';
-import type { GitHubMetadata } from '../integrations/github/types';
+import type { GitHubMetadata } from '@shared/github/types';
 import { generateConfluenceMarkup, copyConfluenceToClipboard } from '../utils/confluenceFormatter';
 import { getAppUrl } from '../config';
 
@@ -507,13 +507,13 @@ export function useDiagramExport(
     }
   }, [threatModel, captureDiagram, githubMetadata]);
 
-  const handleCopyToConfluence = useCallback(async (): Promise<boolean> => {
+  const handleCopyToConfluence = useCallback(async (editUrl?: string): Promise<boolean> => {
     if (!threatModel) {
       return false;
     }
 
     try {
-      const confluenceMarkup = generateConfluenceMarkup(threatModel, githubMetadata);
+      const confluenceMarkup = generateConfluenceMarkup(threatModel, githubMetadata, editUrl);
       await copyConfluenceToClipboard(confluenceMarkup);
       return true;
     } catch (error) {

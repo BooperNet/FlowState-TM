@@ -3,7 +3,7 @@
  */
 
 import type { Control, Threat, ThreatModel } from '../../../types/threatModel';
-import type { GitHubMetadata, GitHubDomain } from '../types';
+import type { GitHubMetadata, GitHubDomain } from '@shared/github/types';
 
 interface GitHubIssueUrlParams {
   control?: Control;

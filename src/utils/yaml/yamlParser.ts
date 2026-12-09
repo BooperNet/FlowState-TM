@@ -2,7 +2,7 @@
 // YAML Parsing, Validation, and Legacy Normalization
 // ============================================================================
 
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 import Ajv from 'ajv';
 import type { ThreatModel } from '../../types/threatModel';
 import threatModelSchema from '../../../threat_model.schema.json';

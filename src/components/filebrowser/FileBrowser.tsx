@@ -1,29 +1,25 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Trash2, Edit2, Copy } from 'lucide-react';
-import { SourceType } from './SourceSelector';
+import React, { useState, useEffect, useCallback } from 'react';
+import { ArrowLeft, Trash2, Edit2, Copy, GitBranch } from 'lucide-react';
+import type { ModelSummary } from '@shared/api';
 import { SettingsDropdown } from './SettingsDropdown';
-import {
-  loadTemplateByPath,
-  getAvailableTemplates,
-} from '../../utils/templateLoader';
-import {
-  getSavedModelsFromBrowser,
-  loadModelWithMetadata,
-  deleteFromBrowserStorage,
-  renameModelInBrowserStorage,
-  duplicateModelInBrowserStorage,
-  SavedModel,
-} from '../../utils/browserStorage';
-import type { GitHubMetadata } from '../../integrations/github/types';
+import { loadTemplateByPath, getAvailableTemplates } from '../../utils/templateLoader';
+import { deleteModel, duplicateModel, listModels, renameModel } from '../../api/models';
+import { errorMessage } from '../../api/http';
 import './FileBrowser.css';
 
+/** Where a new or opened model comes from. */
+export type SourceType = 'empty' | 'templates' | 'upload' | 'saved' | 'github';
+
 interface FileBrowserProps {
-  source: SourceType;
-  onFileSelect: (file: File | { name: string; content: string }, fileHandle?: FileSystemFileHandle | null, browserModelId?: string) => void;
+  source: Exclude<SourceType, 'empty' | 'upload' | 'github'>;
+  currentModelId: string;
+  /** A template was picked: create a model from its YAML. */
+  onTemplateSelect: (content: string) => void | Promise<void>;
+  /** A saved model was picked: open it. */
+  onModelSelect: (id: string) => void;
   onBack: () => void;
   isDarkMode: boolean;
   onDarkModeChange: (isDarkMode: boolean) => void;
-  onMetadataLoad?: (metadata: GitHubMetadata | null | undefined) => void;
   onGenerateShareLink?: () => void;
 }
 
@@ -33,327 +29,192 @@ interface TemplateFile {
   description?: string;
 }
 
+const TITLES: Record<FileBrowserProps['source'], string> = {
+  templates: 'Templates',
+  saved: 'Saved models',
+};
+
 export const FileBrowser: React.FC<FileBrowserProps> = ({
   source,
-  onFileSelect,
+  currentModelId,
+  onTemplateSelect,
+  onModelSelect,
   onBack,
   isDarkMode,
   onDarkModeChange,
-  onMetadataLoad,
   onGenerateShareLink,
 }) => {
   const [templates, setTemplates] = useState<TemplateFile[]>([]);
-  const [savedModels, setSavedModels] = useState<SavedModel[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [models, setModels] = useState<ModelSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editingModelId, setEditingModelId] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState<string>('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+
+  const refreshModels = useCallback(async () => setModels(await listModels()), []);
 
   useEffect(() => {
-    const loadData = async () => {
-      if (source === 'templates') {
-        setLoading(true);
-        setError(null);
-        try {
-          const availableTemplates = await getAvailableTemplates();
-          setTemplates(availableTemplates);
-        } catch (err) {
-          setError(
-            err instanceof Error ? err.message : 'Failed to load templates'
-          );
-        } finally {
-          setLoading(false);
-        }
-      } else if (source === 'browser') {
-        setLoading(true);
-        setError(null);
-        try {
-          const models = await getSavedModelsFromBrowser();
-          setSavedModels(models);
-        } catch (err) {
-          setError(
-            err instanceof Error ? err.message : 'Failed to load saved models'
-          );
-        } finally {
-          setLoading(false);
-        }
-      }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    (source === 'templates' ? getAvailableTemplates().then((t) => !cancelled && setTemplates(t)) : refreshModels())
+      .catch((err) => !cancelled && setError(errorMessage(err, `Failed to load ${TITLES[source].toLowerCase()}`)))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
     };
-    
-    loadData();
-  }, [source]);
+  }, [source, refreshModels]);
 
-  const handleTemplateSelect = (template: TemplateFile) => {
-    setLoading(true);
+  const run = async (action: () => Promise<unknown>, failure: string) => {
     setError(null);
-    loadTemplateByPath(template.path)
-      .then((content) => {
-        // Clear metadata when loading templates
-        if (onMetadataLoad) {
-          onMetadataLoad(null);
-        }
-        // Pass null for file handle to clear any existing handle
-        onFileSelect({
-          name: template.name,
-          content,
-        }, null);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load template');
+    try {
+      await action();
+    } catch (err) {
+      setError(errorMessage(err, failure));
+    }
+  };
+
+  const handleTemplateSelect = (template: TemplateFile) =>
+    run(async () => {
+      setLoading(true);
+      try {
+        await onTemplateSelect(await loadTemplateByPath(template.path));
+      } finally {
         setLoading(false);
-      });
-  };
-
-  const handleSavedModelSelect = async (model: SavedModel) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const savedModel = await loadModelWithMetadata(model.id);
-      if (!savedModel) {
-        throw new Error('Failed to load saved model');
       }
-      // Call metadata callback if provided
-      if (onMetadataLoad) {
-        onMetadataLoad(savedModel.githubMetadata);
-      }
-      // Pass null for file handle to clear any existing handle, and pass model ID
-      onFileSelect({
-        name: savedModel.name,
-        content: savedModel.content,
-      }, null, savedModel.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load model');
-      setLoading(false);
-    }
-  };
+    }, 'Failed to load template');
 
-  const handleDeleteModel = async (modelId: string, e: React.MouseEvent) => {
+  const handleDelete = (model: ModelSummary, e: React.MouseEvent) => {
     e.stopPropagation();
-    
-    if (!confirm('Are you sure you want to delete this threat model?')) {
+    if (model.id === currentModelId) {
+      setError('This model is open in the editor. Open another model before deleting it.');
       return;
     }
-    
-    try {
-      await deleteFromBrowserStorage(modelId);
-      setSavedModels((prev) => prev.filter((m) => m.id !== modelId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete model');
-    }
+    if (!confirm(`Delete "${model.name}"? This cannot be undone.`)) return;
+    void run(async () => {
+      await deleteModel(model.id);
+      setModels((prev) => prev.filter((m) => m.id !== model.id));
+    }, 'Failed to delete model');
   };
 
-  const handleRenameStart = (model: SavedModel, e: React.MouseEvent) => {
+  const handleRenameSave = (id: string) => {
+    const name = editingName.trim();
+    setEditingId(null);
+    if (!name || name === models.find((m) => m.id === id)?.name) return;
+    void run(async () => {
+      await renameModel(id, name);
+      await refreshModels();
+    }, 'Failed to rename model');
+  };
+
+  const handleDuplicate = (model: ModelSummary, e: React.MouseEvent) => {
     e.stopPropagation();
-    setEditingModelId(model.id);
-    setEditingName(model.name);
+    void run(async () => {
+      await duplicateModel(model.id);
+      await refreshModels();
+    }, 'Failed to duplicate model');
   };
 
-  const handleRenameSave = async (modelId: string) => {
-    if (!editingName.trim()) {
-      setEditingModelId(null);
-      return;
-    }
-    
-    try {
-      await renameModelInBrowserStorage(modelId, editingName.trim());
-      setSavedModels((prev) =>
-        prev.map((m) =>
-          m.id === modelId ? { ...m, name: editingName.trim() } : m
-        )
-      );
-      setEditingModelId(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to rename model');
-    }
-  };
-
-  const handleDuplicateModel = async (model: SavedModel, e: React.MouseEvent) => {
-    e.stopPropagation();
-    
-    try {
-      const newId = await duplicateModelInBrowserStorage(model.id);
-      if (newId) {
-        const models = await getSavedModelsFromBrowser();
-        setSavedModels(models);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to duplicate model');
-    }
-  };
-
-  const handleGitHubLoad = () => {
-    // Placeholder for GitHub integration
-    console.log('GitHub integration not yet implemented');
-  };
-
-  const renderContent = () => {
-    switch (source) {
-      case 'templates':
-        return (
-          <div className="file-list">
-            <h2>Templates</h2>
-            {error && <div className="error-message">{error}</div>}
-            {loading ? (
-              <div className="loading">Loading templates...</div>
-            ) : templates.length > 0 ? (
-              templates.map((template) => (
-                <div
-                  key={template.path}
-                  className="file-item-container"
-                >
-                  <button
-                    className="file-item"
-                    onClick={() => handleTemplateSelect(template)}
-                    disabled={loading}
-                  >
-                    <span className="file-icon">📄</span>
-                    <div className="file-details">
-                      <span className="file-name">{template.name}</span>
-                      {template.description && (
-                        <span className="file-description">
-                          {template.description}
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                </div>
-              ))
-            ) : (
-              <div className="empty-state">
-                <p>No templates found</p>
-              </div>
-            )}
-          </div>
-        );
-
-      case 'browser':
-        return (
-          <div className="file-list">
-            <h2>Browser Data</h2>
-            {error && <div className="error-message">{error}</div>}
-            {loading ? (
-              <div className="loading">Loading saved models...</div>
-            ) : savedModels.length > 0 ? (
-              <div>
-                {savedModels.map((model) => (
-                  <div key={model.id} className="file-item-container">
-                    <button
-                      className="file-item"
-                      onClick={() => handleSavedModelSelect(model)}
-                      disabled={loading}
-                    >
-                      <span className="file-icon">💾</span>
-                      <div className="file-details">
-                        {editingModelId === model.id ? (
-                          <input
-                            type="text"
-                            value={editingName}
-                            onChange={(e) => setEditingName(e.target.value)}
-                            onBlur={() => handleRenameSave(model.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                handleRenameSave(model.id);
-                              } else if (e.key === 'Escape') {
-                                setEditingModelId(null);
-                              }
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="rename-input"
-                            autoFocus
-                          />
-                        ) : (
-                          <span className="file-name">{model.name}</span>
-                        )}
-                        <span className="file-description">
-                          Saved {new Date(model.savedAt).toLocaleString()}
-                        </span>
-                      </div>
-                    </button>
-                    <div className="file-actions">
-                      <button
-                        className="action-button"
-                        onClick={(e) => handleRenameStart(model, e)}
-                        title="Rename"
-                      >
-                        <Edit2 size={16} />
-                      </button>
-                      <button
-                        className="action-button"
-                        onClick={(e) => handleDuplicateModel(model, e)}
-                        title="Duplicate"
-                      >
-                        <Copy size={16} />
-                      </button>
-                      <button
-                        className="action-button delete-button"
-                        onClick={(e) => handleDeleteModel(model.id, e)}
-                        title="Delete"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="empty-state">
-                <p>No threat models saved in browser yet</p>
-                <p className="empty-hint">
-                  Threat models you save will appear here
-                </p>
-              </div>
-            )}
-          </div>
-        );
-
-      case 'github':
-        return (
-          <div className="file-list">
-            <h2>GitHub Integration</h2>
-            <div className="empty-state">
-              <p>GitHub integration coming soon</p>
-              <button className="placeholder-button" onClick={handleGitHubLoad}>
-                Connect to GitHub
-              </button>
+  const renderTemplates = () =>
+    templates.length === 0 ? (
+      <div className="empty-state">
+        <p>No templates found</p>
+      </div>
+    ) : (
+      templates.map((template) => (
+        <div key={template.path} className="file-item-container">
+          <button className="file-item" onClick={() => handleTemplateSelect(template)} disabled={loading}>
+            <span className="file-icon">📄</span>
+            <div className="file-details">
+              <span className="file-name">{template.name}</span>
+              {template.description && <span className="file-description">{template.description}</span>}
             </div>
+          </button>
+        </div>
+      ))
+    );
+
+  const renderModels = () =>
+    models.length === 0 ? (
+      <div className="empty-state">
+        <p>No saved threat models yet</p>
+      </div>
+    ) : (
+      models.map((model) => (
+        <div key={model.id} className="file-item-container">
+          <button className="file-item" onClick={() => onModelSelect(model.id)} disabled={loading}>
+            <span className="file-icon">{model.github ? <GitBranch size={20} /> : '💾'}</span>
+            <div className="file-details">
+              {editingId === model.id ? (
+                <input
+                  type="text"
+                  value={editingName}
+                  onChange={(e) => setEditingName(e.target.value)}
+                  onBlur={() => handleRenameSave(model.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleRenameSave(model.id);
+                    else if (e.key === 'Escape') setEditingId(null);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="rename-input"
+                  aria-label="Model name"
+                  autoFocus
+                />
+              ) : (
+                <span className="file-name">
+                  {model.name}
+                  {model.id === currentModelId && ' (open)'}
+                </span>
+              )}
+              <span className="file-description">
+                Saved {new Date(model.updatedAt).toLocaleString()}
+                {model.github && ` · ${model.github.owner}/${model.github.repository}/${model.github.path}`}
+              </span>
+            </div>
+          </button>
+          <div className="file-actions">
+            <button
+              className="action-button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingId(model.id);
+                setEditingName(model.name);
+              }}
+              title="Rename"
+            >
+              <Edit2 size={16} />
+            </button>
+            <button className="action-button" onClick={(e) => handleDuplicate(model, e)} title="Duplicate">
+              <Copy size={16} />
+            </button>
+            <button className="action-button delete-button" onClick={(e) => handleDelete(model, e)} title="Delete">
+              <Trash2 size={16} />
+            </button>
           </div>
-        );
-
-      default:
-        return null;
-    }
-  };
-
-  const sourceLabel: Record<SourceType, string> = {
-    empty: 'New Model',
-    templates: 'Templates',
-    upload: 'Upload from Local',
-    browser: 'Browser Data',
-    github: 'GitHub Integration',
-  };
+        </div>
+      ))
+    );
 
   return (
     <div className="file-browser">
       <nav className="navbar">
         <div className="navbar-left">
-          <button 
-            className="navbar-button back-button"
-            onClick={onBack}
-            title="Back to source selection"
-          >
+          <button className="navbar-button back-button" onClick={onBack} title="Back to the editor">
             <ArrowLeft size={20} />
           </button>
-          <span className="navbar-title">{sourceLabel[source]}</span>
+          <span className="navbar-title">{TITLES[source]}</span>
         </div>
         <div className="navbar-right">
-          <SettingsDropdown
-            isDarkMode={isDarkMode}
-            onDarkModeChange={onDarkModeChange}
-            onGenerateShareLink={onGenerateShareLink}
-          />
+          <SettingsDropdown isDarkMode={isDarkMode} onDarkModeChange={onDarkModeChange} onGenerateShareLink={onGenerateShareLink} />
         </div>
       </nav>
-      <div className="file-browser-content">{renderContent()}</div>
+      <div className="file-browser-content">
+        <div className="file-list">
+          <h2>{TITLES[source]}</h2>
+          {error && <div className="error-message">{error}</div>}
+          {loading ? <div className="loading">Loading…</div> : source === 'templates' ? renderTemplates() : renderModels()}
+        </div>
+      </div>
     </div>
   );
 };

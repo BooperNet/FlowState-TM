@@ -1,0 +1,118 @@
+/**
+ * Wire types for the FlowState API. Shared by the server and the web client so
+ * both sides agree on the contract at compile time.
+ */
+import type { GitHubMetadata, CommitFile } from './github/types';
+import type { ControlStatus } from '../src/types/threatModel';
+
+export interface ModelSummary {
+  id: string;
+  name: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  github: GitHubMetadata | null;
+}
+
+export interface ModelDetail extends ModelSummary {
+  content: string;
+}
+
+export interface CreateModelRequest {
+  content: string;
+  github?: GitHubMetadata | null;
+}
+
+export interface UpdateModelRequest {
+  content: string;
+  /** Version the client last saw. A mismatch returns 409 with the current model. */
+  baseVersion: number;
+  /** Omit to keep the stored metadata; null to unlink from GitHub. */
+  github?: GitHubMetadata | null;
+}
+
+export interface UpdateModelResponse {
+  version: number;
+  updatedAt: number;
+  name: string;
+}
+
+export interface ConflictResponse {
+  error: 'conflict';
+  current: ModelDetail;
+}
+
+export interface ShareResponse {
+  token: string;
+}
+
+export interface ApiErrorBody {
+  error: string;
+  message?: string;
+  [key: string]: unknown;
+}
+
+export interface MeResponse {
+  email: string;
+}
+
+// ── GitHub ──────────────────────────────────────────────────────────────────
+
+export interface GitHubCredentialInfo {
+  domain: string;
+  login: string;
+  createdAt: number;
+}
+
+export interface GitHubCredentialRequest {
+  token: string;
+  /** Action whose permissions the token is checked against before storing. */
+  action?: 'load' | 'commit' | 'create-issue' | 'sync';
+}
+
+export interface GitHubThreatModelFile {
+  name: string;
+  path: string;
+  sha: string;
+  size: number;
+}
+
+export interface GitHubCommitRequest {
+  domain: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  path: string;
+  message: string;
+  /** Blob SHA of the file being replaced; omit when creating a new file. */
+  sha?: string;
+  /** YAML to commit. It is also saved to the model. */
+  content: string;
+  baseVersion: number;
+  /** Extra files committed atomically with the YAML (diagram PNG, markdown). */
+  attachments?: CommitFile[];
+}
+
+export interface GitHubCommitResponse {
+  model: UpdateModelResponse & { github: GitHubMetadata };
+  commitSha: string;
+  fileCount: number;
+}
+
+export interface ControlSyncResult {
+  ref: string;
+  name: string;
+  oldStatus?: ControlStatus;
+  newStatus?: ControlStatus;
+  statusLink?: string;
+  synced: boolean;
+  /** The linked issue no longer exists: the client drops status_link. */
+  issueMissing?: boolean;
+  error?: string;
+}
+
+export interface SyncResult {
+  fileConflict: boolean;
+  fileUpdatedAt?: string;
+  controlsSynced: ControlSyncResult[];
+}

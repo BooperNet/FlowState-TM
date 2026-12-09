@@ -1,15 +1,21 @@
-import { defineConfig, loadEnv } from 'vite'
-import react from '@vitejs/plugin-react'
+import { defineConfig, loadEnv } from 'vite';
+import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
-// https://vite.dev/config/
-// Base path can be set via VITE_BASE_PATH env variable:
-//   - "/" (default) for root-hosted deployments
-//   - "/FlowState-TM/" for path-prefixed deployments (e.g. GitHub Pages with project site)
+export const alias = {
+  '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
+};
+
+// The web client. In dev, `npm run dev` runs this and the API server side by
+// side; /api is proxied to the server so the app is same-origin as in production.
 export default defineConfig(({ mode }) => {
-  // @ts-expect-error -- process.cwd() is valid at build time in Node
-  const env = loadEnv(mode, process.cwd(), '')
+  const env = loadEnv(mode, process.cwd(), '');
   return {
     plugins: [react()],
-    base: env.VITE_BASE_PATH || "/",
-  }
-})
+    resolve: { alias },
+    build: { outDir: 'dist/web', emptyOutDir: true },
+    server: {
+      proxy: { '/api': `http://127.0.0.1:${env.API_PORT ?? '8787'}` },
+    },
+  };
+});

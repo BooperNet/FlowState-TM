@@ -2,7 +2,7 @@
  * GitHub Integration Types
  */
 
-import type { GitHubDomain } from './githubDomains.config';
+import type { GitHubDomain } from './domains';
 
 // Re-export types and constants from config
 export type { GitHubDomain };

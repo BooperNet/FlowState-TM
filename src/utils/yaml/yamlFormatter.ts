@@ -2,7 +2,7 @@
 // YAML Whitespace Normalization and Serialization
 // ============================================================================
 
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 import type { ThreatModel } from '../../types/threatModel';
 import { parseLine } from './yamlHelpers';
 import { normalizeYamlLegacyValues } from './yamlParser';
@@ -195,7 +195,6 @@ export function modelToYaml(threatModel: ThreatModel): string {
     sortKeys: false,
     // Use flow style (inline brackets) for arrays that are short
     flowLevel: 3, // This makes arrays at depth 3+ use flow style
-    condenseFlow: true, // Condense flow collections
   });
 
   // Fix 'y' quoting issue that js-yaml creates

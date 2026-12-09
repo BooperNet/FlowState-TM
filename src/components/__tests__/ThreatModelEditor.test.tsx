@@ -4,6 +4,7 @@ import { renderWithProviders as render, screen, waitFor } from '../../__tests__/
 import userEvent from '@testing-library/user-event';
 import ThreatModelEditor from '../ThreatModelEditor';
 import type { ThreatModel } from '../../types/threatModel';
+import type { ModelDetail } from '@shared/api';
 
 // Mock the ReactFlow library
 vi.mock('@xyflow/react', () => ({
@@ -42,23 +43,15 @@ vi.mock('../../utils/flowTransformer', () => ({
   })),
 }));
 
-vi.mock('../../utils/browserStorage', () => ({
-  saveToBrowserStorage: vi.fn(),
-  saveAutoSaveDraft: vi.fn(() => Promise.resolve()),
-  getAutoSaveDraft: vi.fn(() => Promise.resolve(null)),
-  clearAutoSaveDraft: vi.fn(() => Promise.resolve()),
-  getAllAutoSaveDrafts: vi.fn(() => Promise.resolve([])),
-  pruneAutoSaveDrafts: vi.fn(() => Promise.resolve()),
-  migrateSingletonDraft: vi.fn(() => Promise.resolve(null)),
-  generateDraftKey: vi.fn(() => 'autosave-draft-test-uuid'),
-  getOrCreateSessionDraftKey: vi.fn(() => 'autosave-draft-test-uuid'),
-  isFileSystemAccessSupported: vi.fn(() => false),
-  openFileWithPicker: vi.fn(),
-  saveFileWithPicker: vi.fn(),
-  writeToFileHandle: vi.fn(),
-  requestFileHandlePermission: vi.fn(),
-  storeFileHandle: vi.fn(),
-  clearFileHandle: vi.fn(),
+// The editor talks to the API only through these; nothing reaches the network.
+vi.mock('../../api/models', () => ({
+  getModel: vi.fn(() => new Promise(() => {})),
+  saveModel: vi.fn(() => Promise.resolve({ ok: true, saved: { version: 2, updatedAt: 2, name: 'Test' } })),
+  createModel: vi.fn(),
+  duplicateModel: vi.fn(),
+  shareModel: vi.fn(),
+  commitToGitHub: vi.fn(),
+  syncWithGitHub: vi.fn(),
 }));
 
 vi.mock('../../utils/refGenerators', () => ({
@@ -81,10 +74,6 @@ vi.mock('../../utils/templateLoader', () => ({
 }));
 
 // Mock the hooks
-vi.mock('../../hooks/useAutoSave', () => ({
-  useAutoSave: vi.fn(),
-}));
-
 vi.mock('../../hooks/useDiagramExport', () => ({
   useDiagramExport: vi.fn(() => ({
     handleDownloadMarkdown: vi.fn(),
@@ -193,29 +182,6 @@ vi.mock('../../hooks/useModelLoader', () => ({
   })),
 }));
 
-vi.mock('../../hooks/useSaveHandlers', () => ({
-  useSaveHandlers: vi.fn(() => ({
-    handleSaveToBrowser: vi.fn(),
-    handleSaveToFile: vi.fn(),
-    handleSaveToNewFile: vi.fn(),
-    handleSaveToNewBrowser: vi.fn(),
-    handleCommitToGitHub: vi.fn(),
-    handleQuickSave: vi.fn(),
-    quickSaveRef: { current: null },
-  })),
-}));
-
-vi.mock('../../hooks/useGitHubOperations', () => ({
-  useGitHubOperations: vi.fn(() => ({
-    handleCommitModalClose: vi.fn(),
-    handleCommit: vi.fn(),
-    getCommitApiClient: vi.fn(),
-    handleSyncWithGitHub: vi.fn(),
-    handleSyncModalConfirm: vi.fn(),
-    handleSyncModalCancel: vi.fn(),
-  })),
-}));
-
 // Mock child components
 vi.mock('../canvas/ThreatModelNode', () => ({
   default: () => <div data-testid="threat-model-node" />,
@@ -296,6 +262,15 @@ describe('ThreatModelEditor', () => {
   };
 
   const mockYamlContent = 'name: Test Threat Model\nversion: 1.0';
+  const mockModel: ModelDetail = {
+    id: 'model-id-0123456789ab',
+    name: 'Test Threat Model',
+    version: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    github: null,
+    content: mockYamlContent,
+  };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -303,6 +278,9 @@ describe('ThreatModelEditor', () => {
     // Setup default mock returns
     const { fetchYamlContent, parseYaml } = await import('../../utils/yamlParser');
     const { transformThreatModel } = await import('../../utils/flowTransformer');
+    const { useModelLoader } = await import('../../hooks/useModelLoader');
+    // clearAllMocks keeps implementations; reset the loader so a throwing one can't leak between tests.
+    (useModelLoader as any).mockImplementation(() => ({ loadFromContent: vi.fn(), loadFromYamlUpdate: vi.fn() }));
     
     (fetchYamlContent as any).mockResolvedValue(mockYamlContent);
     (parseYaml as any).mockReturnValue(mockThreatModel);
@@ -324,70 +302,41 @@ describe('ThreatModelEditor', () => {
   });
 
   describe('initialization', () => {
-    it('should show loading state initially', () => {
-      render(<ThreatModelEditor />);
-      
-      expect(screen.getByText('Loading threat model...')).toBeInTheDocument();
-    });
-
-    it('should load and display threat model', async () => {
-      render(<ThreatModelEditor />);
-      
-      await waitFor(() => {
-        expect(screen.queryByText('Loading threat model...')).not.toBeInTheDocument();
-      });
-      
-      expect(screen.getByTestId('react-flow')).toBeInTheDocument();
-    });
-
-    it('should display error when loading fails', async () => {
-      const { loadTemplateByPath } = await import('../../utils/templateLoader');
-      (loadTemplateByPath as any).mockRejectedValue(new Error('Failed to load'));
-      
-      render(<ThreatModelEditor />);
-      
-      await waitFor(() => {
-        expect(screen.getByText(/Failed to load threat model/)).toBeInTheDocument();
-      });
-    });
-
-    it('should load with initial content', async () => {
+    it('should load the model content on mount', async () => {
       const { useModelLoader } = await import('../../hooks/useModelLoader');
       const mockLoadFromContent = vi.fn();
       (useModelLoader as any).mockReturnValue({
         loadFromContent: mockLoadFromContent,
         loadFromYamlUpdate: vi.fn(),
       });
-      
-      render(<ThreatModelEditor initialContent={mockYamlContent} />);
-      
+
+      render(<ThreatModelEditor model={mockModel} />);
+
       await waitFor(() => {
-        expect(mockLoadFromContent).toHaveBeenCalledWith(
-          mockYamlContent,
-          expect.objectContaining({ type: 'initial' }),
-        );
+        expect(mockLoadFromContent).toHaveBeenCalledWith(mockYamlContent);
       });
+      expect(mockLoadFromContent).toHaveBeenCalledTimes(1);
     });
 
-    it('should load with initial file', async () => {
+    it('should display the editor', async () => {
+      render(<ThreatModelEditor model={mockModel} />);
+
+      expect(await screen.findByTestId('react-flow')).toBeInTheDocument();
+    });
+
+    it('should display an error when the model cannot be parsed', async () => {
       const { useModelLoader } = await import('../../hooks/useModelLoader');
-      const mockLoadFromContent = vi.fn();
       (useModelLoader as any).mockReturnValue({
-        loadFromContent: mockLoadFromContent,
+        loadFromContent: vi.fn(() => {
+          throw new Error('Schema validation failed: /name: must be string');
+        }),
         loadFromYamlUpdate: vi.fn(),
       });
-      
-      // Mock File object with text() method
-      const mockFile = {
-        name: 'test.yaml',
-        text: vi.fn().mockResolvedValue(mockYamlContent)
-      } as any;
-      
-      render(<ThreatModelEditor initialFile={mockFile} />);
-      
-      await waitFor(() => {
-        expect(mockLoadFromContent).toHaveBeenCalled();
-      });
+
+      render(<ThreatModelEditor model={mockModel} />);
+
+      expect(await screen.findByText(/This model could not be opened/)).toBeInTheDocument();
+      expect(screen.getByText(/Schema validation failed/)).toBeInTheDocument();
     });
   });
 
@@ -399,7 +348,7 @@ describe('ThreatModelEditor', () => {
     });
 
     it('should render main UI sections after loading', async () => {
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -410,7 +359,7 @@ describe('ThreatModelEditor', () => {
     });
 
     it('should display tables view by default', async () => {
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('architecture-section')).toBeInTheDocument();
@@ -423,7 +372,7 @@ describe('ThreatModelEditor', () => {
 
     it('should allow toggling between tables and yaml view', async () => {
       const user = userEvent.setup();
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('architecture-section')).toBeInTheDocument();
@@ -445,7 +394,7 @@ describe('ThreatModelEditor', () => {
       // Set localStorage to dark mode
       localStorage.setItem('theme', 'dark');
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -459,7 +408,7 @@ describe('ThreatModelEditor', () => {
     });
 
     it('should set theme on document', async () => {
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -474,7 +423,7 @@ describe('ThreatModelEditor', () => {
   describe('sidebar and canvas collapse', () => {
     it('should toggle sidebar collapse', async () => {
       const user = userEvent.setup();
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -492,7 +441,7 @@ describe('ThreatModelEditor', () => {
 
     it('should auto-expand sidebar when canvas is collapsed', async () => {
       // This tests the mutual exclusivity of collapse states
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -525,7 +474,7 @@ describe('ThreatModelEditor', () => {
     });
 
     it('should have download functionality available', async () => {
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -536,9 +485,9 @@ describe('ThreatModelEditor', () => {
     });
   });
 
-  describe('save to browser', () => {
+  describe('save menu', () => {
     it('should have save dropdown', async () => {
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -555,7 +504,7 @@ describe('ThreatModelEditor', () => {
     it('should use useThreatModelState hook', async () => {
       const { useThreatModelState } = await import('../../hooks/useThreatModelState');
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(useThreatModelState).toHaveBeenCalled();
@@ -565,7 +514,7 @@ describe('ThreatModelEditor', () => {
     it('should use useFlowDiagram hook', async () => {
       const { useFlowDiagram } = await import('../../hooks/useFlowDiagram');
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(useFlowDiagram).toHaveBeenCalled();
@@ -575,7 +524,7 @@ describe('ThreatModelEditor', () => {
     it('should use useDiagramExport hook', async () => {
       const { useDiagramExport } = await import('../../hooks/useDiagramExport');
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(useDiagramExport).toHaveBeenCalled();
@@ -594,7 +543,7 @@ describe('ThreatModelEditor', () => {
         setThreatModel: mockSetThreatModel,
       });
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -614,7 +563,7 @@ describe('ThreatModelEditor', () => {
         threatModel: null,
       });
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -631,7 +580,7 @@ describe('ThreatModelEditor', () => {
       const { parseYaml } = await import('../../utils/yamlParser');
       (parseYaml as any).mockReturnValue(emptyModel);
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -648,7 +597,7 @@ describe('ThreatModelEditor', () => {
       const { parseYaml } = await import('../../utils/yamlParser');
       (parseYaml as any).mockReturnValue(minimalModel);
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -660,7 +609,7 @@ describe('ThreatModelEditor', () => {
     it('should clean up event listeners on unmount', async () => {
       const removeEventListenerSpy = vi.spyOn(document, 'removeEventListener');
       
-      const { unmount } = render(<ThreatModelEditor />);
+      const { unmount } = render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -683,7 +632,7 @@ describe('ThreatModelEditor', () => {
         loadFromYamlUpdate: vi.fn(),
       });
       
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         expect(screen.getByTestId('react-flow')).toBeInTheDocument();
@@ -696,7 +645,7 @@ describe('ThreatModelEditor', () => {
 
   describe('ReactFlow integration', () => {
     it('should render ReactFlow with core components', async () => {
-      render(<ThreatModelEditor />);
+      render(<ThreatModelEditor model={mockModel} />);
       
       await waitFor(() => {
         const reactFlow = screen.getByTestId('react-flow');

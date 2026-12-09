@@ -1,7 +1,7 @@
 import { render, RenderOptions } from '@testing-library/react';
 import { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../contexts/ToastContext';
-import { SaveStateProvider } from '../contexts/SaveStateContext';
 import { TutorialProvider } from '../contexts/TutorialContext';
 
 // Custom render function with common providers
@@ -10,13 +10,13 @@ export function renderWithProviders(
   options?: Omit<RenderOptions, 'wrapper'>
 ) {
   return render(
-    <ToastProvider>
-      <SaveStateProvider>
+    <MemoryRouter>
+      <ToastProvider>
         <TutorialProvider>
           {ui}
         </TutorialProvider>
-      </SaveStateProvider>
-    </ToastProvider>,
+      </ToastProvider>
+    </MemoryRouter>,
     { ...options }
   );
 }

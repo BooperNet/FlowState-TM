@@ -3,7 +3,7 @@
  */
 
 import type { ThreatModel, Direction } from '../types/threatModel';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 /**
  * Generic function to generate a unique ref for any entity type

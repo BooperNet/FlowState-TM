@@ -101,3 +101,20 @@ export function buildDomainRegexPattern(): string {
     return escapedDomain;
   }).join('|');
 }
+
+/**
+ * Parse an issue URL on any configured domain into its parts.
+ * Returns null for anything else.
+ */
+export function parseIssueUrl(
+  url: string
+): { domain: GitHubDomain; owner: string; repo: string; number: number } | null {
+  const regex = new RegExp(
+    `^https:\\/\\/(${buildDomainRegexPattern()})\\/([^/]+)\\/([^/]+)\\/issues\\/(\\d+)(?:[/?#].*)?$`
+  );
+  const match = url.match(regex);
+  if (!match) return null;
+  const domain = match[1];
+  if (!isValidDomain(domain)) return null;
+  return { domain, owner: match[2], repo: match[3], number: parseInt(match[4], 10) };
+}

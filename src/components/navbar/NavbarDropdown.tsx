@@ -27,20 +27,24 @@ export function NavbarDropdown({ trigger, items, title }: NavbarDropdownProps): 
   };
 
   return (
-    <div className="navbar-dropdown" ref={dropdownRef} title={title} data-testid="navbar-dropdown">
+    <div className="navbar-dropdown" ref={dropdownRef} data-testid="navbar-dropdown">
       <button
         className="navbar-dropdown-trigger"
         onClick={() => setIsOpen(!isOpen)}
+        title={title}
+        aria-label={title}
+        aria-haspopup="menu"
         aria-expanded={isOpen}
       >
         {trigger}
       </button>
       {isOpen && (
-        <div className="navbar-dropdown-menu">
+        <div className="navbar-dropdown-menu" role="menu" aria-label={title}>
           {items.map((item, index) => (
             <button
               key={index}
               className="navbar-dropdown-item"
+              role="menuitem"
               onClick={() => handleItemClick(item.onClick)}
             >
               {item.icon && <span className="navbar-dropdown-icon">{item.icon}</span>}

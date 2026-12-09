@@ -3,10 +3,9 @@
  * Modern Confluence accepts HTML when pasting content
  */
 
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 import type { ThreatModel } from '../types/threatModel';
-import type { GitHubMetadata } from '../integrations/github/types';
-import { generateShareableUrl } from './urlEncoder';
+import type { GitHubMetadata } from '@shared/github/types';
 import { getAppUrl, REPO_URL } from '../config';
 
 /**
@@ -27,7 +26,9 @@ function escapeHtml(text: string): string {
  */
 export function generateConfluenceMarkup(
   threatModel: ThreatModel,
-  githubMetadata?: GitHubMetadata | null
+  githubMetadata?: GitHubMetadata | null,
+  /** Share link that opens an editable copy in FlowState. */
+  editUrl?: string
 ): string {
   const html: string[] = [];
   
@@ -185,18 +186,14 @@ export function generateConfluenceMarkup(
   html.push('<div class="ak-editor-expand__content">');
   html.push('<p>');
   
-  // Generate shareable URL for editing the threat model
-  const editUrl = generateShareableUrl(threatModel, githubMetadata);
-  
-  // Only include the edit URL if it's under 8000 characters
-  if (editUrl.length < 8000) {
-    html.push(`- <a href="${editUrl}">Open/Edit a copy of this Threat Model</a>`);
+  if (editUrl) {
+    html.push(`- <a href="${escapeHtml(editUrl)}">Open/Edit a copy of this Threat Model</a>`);
     html.push('<br>');
   }
   
   if (githubMetadata) {
     const sourceUrl = `https://${githubMetadata.domain}/${githubMetadata.owner}/${githubMetadata.repository}/blob/${githubMetadata.branch}/${githubMetadata.path}`;
-    html.push(`- <a href="${sourceUrl}">See Source File in GitHub</a>`);
+    html.push(`- <a href="${escapeHtml(sourceUrl)}">See Source File in GitHub</a>`);
     html.push('<br>');
   }
   

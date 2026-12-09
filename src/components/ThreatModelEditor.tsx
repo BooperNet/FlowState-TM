@@ -15,16 +15,10 @@ import './layout/TabPanel.css';
 import { useTabLayout } from '../hooks/useTabLayout';
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
-import {
-  getOrCreateSessionDraftKey,
-  isFileSystemAccessSupported,
-} from '../utils/browserStorage';
-import type { SerializedSaveSource } from '../utils/browserStorage';
-import { useGitHubIntegration, SyncResult } from '../integrations/github/hooks/useGitHubIntegration';
-import type { GitHubMetadata } from '../integrations/github/types';
+import { useGitHubIntegration } from '../integrations/github/hooks/useGitHubIntegration';
+import type { ModelDetail } from '@shared/api';
 
 import { useToast } from '../contexts/ToastContext';
-import { useSaveState } from '../contexts/SaveStateContext';
 // Lazy load YamlEditor and its heavy dependencies (syntax-highlighter)
 const YamlEditor = lazy(() => import('./YamlEditor'));
 import { CanvasPanel } from './canvas/CanvasPanel';
@@ -34,29 +28,24 @@ import { transformThreatModel } from '../utils/flowTransformer';
 import { addCallbacksToNodesAndEdges } from '../utils/nodeEdgeCallbackBuilder';
 import { useExportActions } from '../hooks/useExportActions';
 import { useThreatModelState } from '../hooks/useThreatModelState';
-import { useAutoSave } from '../hooks/useAutoSave';
-import { useFileChangeDetection } from '../hooks/useFileChangeDetection';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
-import { useSaveHandlers } from '../hooks/useSaveHandlers';
 import { useGitHubOperations } from '../integrations/github/hooks/useGitHubOperations';
 import { useModelLoader } from '../hooks/useModelLoader';
 import { useEntityOperations } from '../hooks/useEntityOperations';
 import { useTabDragDrop } from '../hooks/useTabDragDrop';
-import { useInitialLoad } from '../hooks/useInitialLoad';
-import { useFileOperations } from '../hooks/useFileOperations';
+import { useModelPersistence } from '../hooks/useModelPersistence';
+import { useModelActions } from '../hooks/useModelActions';
+import { duplicateModel, createModel } from '../api/models';
+import { errorMessage } from '../api/http';
+import { initialDarkMode } from '../App';
 import type { ThreatModel } from '../types/threatModel';
 
 export interface ThreatModelEditorProps {
-  initialContent?: string;
-  initialFile?: File;
-  initialGitHubMetadata?: GitHubMetadata;
+  /** The server model to edit. The editor is keyed by its id. */
+  model: ModelDetail;
 }
 
-export default function ThreatModelEditor({
-  initialContent,
-  initialFile,
-  initialGitHubMetadata,
-}: ThreatModelEditorProps): React.JSX.Element {
+export default function ThreatModelEditor({ model }: ThreatModelEditorProps): React.JSX.Element {
   // Use state management hook
   const {
     nodes,
@@ -136,17 +125,12 @@ export default function ThreatModelEditor({
     openSettingsModal,
     closeSettingsModal,
     submitPat,
-    getApiClient,
     requirePat,
-    cleanupPat,
-    syncWithRepository,
-  } = useGitHubIntegration();
-  
+    invalidateCredentials,
+  } = useGitHubIntegration(model.github);
+
   // Local UI state
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    const saved = localStorage.getItem('darkMode');
-    return saved ? JSON.parse(saved) : window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
+  const [isDarkMode, setIsDarkMode] = useState(initialDarkMode);
 
   // Tab layout system
   const contentWrapperRef = useRef<HTMLDivElement>(null);
@@ -175,34 +159,17 @@ export default function ThreatModelEditor({
 
   const [isSelecting, setIsSelecting] = useState(false);
   const [canvasCreationPhase, setCanvasCreationPhase] = useState<string>('idle');
-  const [showSyncModal, setShowSyncModal] = useState(false);
-  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
-  const [showCommitModal, setShowCommitModal] = useState(false);
   const canvasPanelRef = useRef<CanvasPanelHandle>(null);
   const modalLayerRef = useRef<ModalLayerHandle>(null);
-  const [draftKey] = useState<string>(() => getOrCreateSessionDraftKey());
   const yamlEditorRef = useRef<YamlEditorRef>(null);
   const tablesPanelRef = useRef<TablesPanelHandle>(null);
   const reactFlowWrapperRef = useRef<HTMLDivElement>(null);
   const mousePositionRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const reactFlowInstanceRef = useRef<any>(null);
-  const buildNodesAndEdgesRef = useRef<(model: ThreatModel) => { nodes: any[]; edges: any[] }>(null!);
-  const loadFromContentRef = useRef<(content: string, source: import('../hooks/useModelLoader').LoadSource, preParsedModel?: ThreatModel) => void>(null!);
+  const pendingFitViewRef = useRef(false);
 
-  // Use toast hook
   const { showToast } = useToast();
-
-  // Use save state context
-  const {
-    saveSource,
-    lastSavedAt,
-    isDirty,
-    setSaveSource,
-    markSaved,
-    markDirty,
-    clearSaveState,
-    autoSaveSettings,
-  } = useSaveState();
+  const { openModel, createAndOpen } = useModelActions();
 
   // Entity operations (add/remove assets, threats, controls, components, boundaries, data flows)
   const {
@@ -245,6 +212,20 @@ export default function ThreatModelEditor({
     handleBoundaryResizeEnd,
   });
 
+  // Server persistence: autosave, version conflicts, newer versions from other tabs
+  const reloadRef = useRef<(current: ModelDetail) => void>(() => {});
+  const [loaded, setLoaded] = useState(false);
+  const persistence = useModelPersistence({
+    modelId: model.id,
+    initial: model,
+    yamlContent,
+    githubMetadata,
+    enabled: loaded,
+    onConflict: useCallback((current: ModelDetail) => modalLayerRef.current?.showSaveConflict(current), []),
+    onRemoteUpdate: useCallback((current: ModelDetail) => reloadRef.current(current), []),
+    onSaveError: useCallback((message: string) => showToast(`Autosave failed: ${message}`, 'error'), [showToast]),
+  });
+
   // Use export actions hook (wraps useDiagramExport + clipboard/toast logic)
   const {
     captureDiagram,
@@ -254,115 +235,8 @@ export default function ThreatModelEditor({
     handleCopyAsYamlClick,
     handleCopyAsMarkdownClick,
     handleGenerateShareLink,
-  } = useExportActions({ threatModel, yamlContent, isDarkMode, githubMetadata, yamlEditorRef, showToast });
-
-  // Enable auto-save for YAML content changes
-  const saveSourceMeta: SerializedSaveSource | undefined = useMemo(() => {
-    if (!saveSource) return undefined;
-    switch (saveSource.type) {
-      case 'browser':
-        return { type: 'browser' as const, modelId: saveSource.modelId, modelName: saveSource.modelName };
-      case 'file':
-        return { type: 'file' as const, fileName: saveSource.fileName };
-      case 'github':
-        return { type: 'github' as const, githubMeta: saveSource.metadata };
-      default:
-        return undefined;
-    }
-  }, [saveSource]);
-
-  // Determine whether source-level auto-save is active for the current file
-  const isAutoSaveToBrowser = autoSaveSettings.autoSaveBrowserFiles && saveSource?.type === 'browser';
-  const isAutoSaveToFile = autoSaveSettings.autoSaveLocalFiles && saveSource?.type === 'file';
-  const isAutoSavingToSource = isAutoSaveToBrowser || isAutoSaveToFile;
-
-  // --- External file change detection ---
-  const reloadFromExternalRef = useRef<((newContent: string) => void) | null>(null);
-
-  // File tracking state (shared between useFileOperations, useSaveHandlers, useFileChangeDetection)
-  const [localFileHandle, setLocalFileHandle] = useState<FileSystemFileHandle | null>(null);
-  const [localFileName, setLocalFileName] = useState<string | null>(null);
-  const [browserModelId, setBrowserModelId] = useState<string | null>(null);
-
-  const fileChangeDetection = useFileChangeDetection({
-    fileHandle: localFileHandle,
-    isDirty,
-    enabled: saveSource?.type === 'file',
-    onExternalChange: useCallback((newContent: string) => {
-      reloadFromExternalRef.current?.(newContent);
-    }, []),
-    onConflictDetected: useCallback((newContent: string) => {
-      modalLayerRef.current?.showExternalConflict(newContent);
-    }, []),
-  });
-
-  // File operations (file select, upload from local)
-  const {
-    handleFileSelect,
-    handleUploadFromLocal,
-  } = useFileOperations({
-    loadFromContent: (content, source) => loadFromContentRef.current(content, source),
-    clearSaveState,
-    fileChangeDetection,
-    showToast,
-    modalLayerRef,
-    setLocalFileHandle,
-    setLocalFileName,
-    setBrowserModelId,
-  });
-
-  useAutoSave(
-    threatModel?.name || 'Untitled',
-    yamlContent,
-    {
-      enabled: !!threatModel && !!yamlContent,
-      delay: 2000,
-      githubMetadata,
-      autoSaveToBrowser: isAutoSaveToBrowser,
-      autoSaveToFile: isAutoSaveToFile,
-      browserModelId: saveSource?.type === 'browser' ? saveSource.modelId : null,
-      fileHandle: saveSource?.type === 'file' ? saveSource.handle : null,
-      saveSourceMeta,
-      lastSavedToSourceAt: lastSavedAt,
-      isDirty,
-      draftKey,
-      onSave: () => {
-        if (isAutoSavingToSource) {
-          markSaved();
-        }
-      },
-      onFileWritten: (lastModified: number) => {
-        fileChangeDetection.updateLastKnownModified(lastModified);
-      },
-    }
-  );
-
-  // Initial data loading (URL, draft, initial content, empty template)
-  const {
-    loading,
-    error,
-    pendingFitViewRef,
-    loadTimestampRef,
-  } = useInitialLoad({
-    initialContent,
-    initialFile,
-    initialGitHubMetadata,
-    draftKey,
-    loadFromContentRef,
-    buildNodesAndEdgesRef,
-    setYamlContent,
-    setThreatModel,
-    setNodes,
-    setEdges,
-    setGitHubMetadata,
-    setBrowserModelId,
-    setLocalFileHandle,
-    setLocalFileName,
-    clearHistory,
-    markSaved,
-    markDirty,
-    showToast,
-  });
+    handleDownloadYamlClick,
+  } = useExportActions({ modelId: model.id, flush: persistence.flush, threatModel, yamlContent, isDarkMode, githubMetadata, yamlEditorRef, showToast });
 
   // After loading a new file, fit the canvas to show all nodes once they render
   useEffect(() => {
@@ -373,16 +247,6 @@ export default function ThreatModelEditor({
       });
     }
   }, [nodes]);
-
-  // Track dirty state
-  useEffect(() => {
-    if (Date.now() - loadTimestampRef.current < 500) {
-      return;
-    }
-    if (yamlContent) {
-      markDirty();
-    }
-  }, [yamlContent, markDirty]);
 
   // Apply dark mode to document
   useEffect(() => {
@@ -442,9 +306,6 @@ export default function ThreatModelEditor({
     [handleComponentNameChange, handleEditModeChange, handleComponentTypeChange, handleComponentColorChange, handleComponentDescriptionChange, handleComponentAssetsChange, handleCreateAsset, handleSelectNode, handleBoundaryNameChange, handleBoundaryResizeEnd, handleDataFlowLabelChange, handleDataFlowDirectionChange, handleToggleDirectionAndReverse],
   );
 
-  // Keep ref in sync so effects/callbacks can use it without depending on its identity
-  buildNodesAndEdgesRef.current = buildNodesAndEdges;
-
   // Model loading: centralised load-from-content and YAML-update helpers
   const { loadFromContent, loadFromYamlUpdate } = useModelLoader({
     buildNodesAndEdges,
@@ -452,52 +313,51 @@ export default function ThreatModelEditor({
     setThreatModel,
     setNodes,
     setEdges,
-    setGitHubMetadata,
-    setLocalFileHandle,
-    setLocalFileName,
-    setBrowserModelId,
     clearHistory,
-    clearSaveState,
-    markSaved,
-    markDirty,
-    setSaveSource,
-    loadTimestampRef,
     pendingFitViewRef,
   });
 
-  // Keep ref in sync so the loadData effect can use the latest version
-  loadFromContentRef.current = loadFromContent;
+  // Load the model once on mount (the editor is re-mounted per model id).
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadedRef = useRef(false);
+  useEffect(() => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
+    try {
+      loadFromContent(model.content);
+      setLoaded(true);
+    } catch (err) {
+      setLoadError(errorMessage(err, 'This model could not be parsed.'));
+    }
+  }, [loadFromContent, model.content]);
 
-  // Save handlers (browser storage, local file, quick save)
-  const {
-    handleSaveToBrowser,
-    handleSaveToFile,
-    handleSaveToNewFile,
-    handleSaveToNewBrowser,
-    handleCommitToGitHub,
-    handleQuickSave,
-    quickSaveRef,
-  } = useSaveHandlers({
-    yamlContent,
-    yamlEditorRef,
-    threatModel,
-    githubMetadata,
-    browserModelId,
-    setBrowserModelId,
-    localFileHandle,
-    setLocalFileHandle,
-    setLocalFileName,
-    setThreatModel,
-    saveSource,
-    markSaved,
-    fileChangeDetection,
-    showToast,
-    setShowCommitModal,
-    requirePat,
-    draftKey,
-  });
+  /** Adopt a newer server version (another tab saved, or the user chose it in a conflict). */
+  reloadRef.current = (current: ModelDetail) => {
+    persistence.markSynced(current);
+    setGitHubMetadata(current.github);
+    loadFromContent(current.content);
+    showToast('Loaded the newer version saved elsewhere', 'info');
+  };
 
-  // Keyboard shortcuts (undo/redo, save, section toggles, edit mode, arrow keys, 1-4 creation)
+  const handleQuickSave = useCallback(async () => {
+    if (await persistence.flush()) showToast('Saved', 'success');
+  }, [persistence, showToast]);
+  const quickSaveRef = useRef(handleQuickSave);
+  quickSaveRef.current = handleQuickSave;
+
+  const handleSaveAsCopy = useCallback(async () => {
+    const name = prompt('Name for the copy:', `${threatModel?.name || 'Untitled'} (copy)`);
+    if (!name) return;
+    try {
+      await persistence.flush();
+      const copy = await duplicateModel(model.id, name);
+      openModel(copy.id);
+    } catch (err) {
+      showToast(`Failed to copy: ${errorMessage(err)}`, 'error');
+    }
+  }, [model.id, threatModel?.name, persistence, openModel, showToast]);
+
+  // Keyboard shortcuts  // Keyboard shortcuts (undo/redo, save, section toggles, edit mode, arrow keys, 1-4 creation)
   useKeyboardShortcuts({
     undo,
     redo,
@@ -520,8 +380,12 @@ export default function ThreatModelEditor({
 
 
 
-  // GitHub operations (commit, sync, conflict resolution)
+  // GitHub operations (commit, sync)
   const {
+    showCommitModal,
+    showSyncModal,
+    syncResult,
+    handleCommitToGitHub,
     handleCommitModalClose,
     handleCommit,
     getCommitApiClient,
@@ -529,41 +393,43 @@ export default function ThreatModelEditor({
     handleSyncModalConfirm,
     handleSyncModalCancel,
   } = useGitHubOperations({
+    modelId: model.id,
     yamlContent,
-    yamlEditorRef,
     threatModel,
     githubDomain,
     githubMetadata,
     setGitHubMetadata,
     setThreatModel,
     setYamlContent,
-    getApiClient,
+    loadFromContent,
     requirePat,
-    cleanupPat,
-    syncWithRepository,
+    invalidateCredentials,
     closeSettingsModal,
     captureDiagram,
-    markSaved,
+    persistence,
     showToast,
-    showCommitModal,
-    setShowCommitModal,
-    showSyncModal,
-    setShowSyncModal,
-    syncResult,
-    setSyncResult,
-    draftKey,
   });
 
-  // Populate the external reload ref — needs to be after all node-callback
-  // handlers are defined so they can be captured in the closure.
-  reloadFromExternalRef.current = (newContent: string) => {
-    if (localFileHandle) {
-      loadFromContent(newContent, { type: 'file', fileHandle: localFileHandle });
-    } else {
-      loadFromContent(newContent, { type: 'template' });
-    }
-    showToast('File reloaded — changed externally', 'info');
-  };
+  // Save-conflict resolutions
+  const conflictHandlers = useMemo(() => ({
+    keepMine: (current: ModelDetail) => {
+      void persistence.overwriteServer(current.version);
+    },
+    loadServer: (current: ModelDetail) => {
+      persistence.markSynced(current);
+      setGitHubMetadata(current.github);
+      loadFromContent(current.content);
+    },
+    saveCopy: async () => {
+      try {
+        const copy = await createModel(yamlContent, githubMetadata);
+        openModel(copy.id);
+        showToast('Your version was saved as a new model', 'success');
+      } catch (err) {
+        showToast(`Failed to save a copy: ${errorMessage(err)}`, 'error');
+      }
+    },
+  }), [persistence, setGitHubMetadata, loadFromContent, yamlContent, githubMetadata, openModel, showToast]);
 
   // Bundle all table manipulation callbacks into a single object to keep the JSX clean.
   // useMemo ensures the object identity is stable unless a callback reference actually changes.
@@ -628,20 +494,12 @@ export default function ThreatModelEditor({
     handleRemoveControl, handleAddControl, handleReorderControls,
   ]);
 
-  if (loading) {
+  if (loadError) {
     return (
-      <div style={{ width: '100vw', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ fontSize: '18px', color: '#666' }}>Loading threat model...</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div style={{ width: '100vw', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ fontSize: '18px', color: '#dc2626', textAlign: 'center' }}>
-          <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>Error</div>
-          <div>{error}</div>
+      <div className="app-loading" role="alert">
+        <div style={{ color: '#dc2626', textAlign: 'center' }}>
+          <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>This model could not be opened</div>
+          <div>{loadError}</div>
         </div>
       </div>
     );
@@ -653,8 +511,10 @@ export default function ThreatModelEditor({
         isDarkMode={isDarkMode}
         canUndo={canUndo}
         canRedo={canRedo}
-        localFileName={localFileName}
-        canSaveToFile={isFileSystemAccessSupported()}
+        saveStatus={persistence.status}
+        lastSavedAt={persistence.lastSavedAt}
+        saveError={persistence.errorMessage}
+        githubMetadata={githubMetadata}
         onCopyToConfluence={handleCopyToConfluenceClick}
         onCopyDiagramToClipboard={handleCopyDiagramToClipboardClick}
         onCopyAsYaml={handleCopyAsYamlClick}
@@ -663,10 +523,8 @@ export default function ThreatModelEditor({
         onRedo={redo}
         onNewThreatModel={(source) => modalLayerRef.current?.openNewModelFlow(source)}
         onQuickSave={handleQuickSave}
-        onSaveToBrowser={handleSaveToBrowser}
-        onSaveToFile={handleSaveToFile}
-        onSaveToNewFile={handleSaveToNewFile}
-        onSaveToNewBrowser={handleSaveToNewBrowser}
+        onSaveAsCopy={handleSaveAsCopy}
+        onDownloadYaml={handleDownloadYamlClick}
         onCommitToGitHub={handleCommitToGitHub}
         onDownloadFolder={handleDownloadFolderClick}
         onDarkModeToggle={() => setIsDarkMode(!isDarkMode)}
@@ -828,18 +686,11 @@ export default function ThreatModelEditor({
 
       <ModalLayer
         ref={modalLayerRef}
-        isDirty={isDirty}
-        canUndo={canUndo}
-        saveSource={saveSource}
-        onLoadFromContent={loadFromContent}
-        onUploadFromLocal={handleUploadFromLocal}
-        onQuickSave={handleQuickSave}
-        onFileSelect={handleFileSelect}
-        localFileName={localFileName}
-        yamlContent={yamlContent}
-        threatModelName={threatModel?.name}
-        onResolveConflict={fileChangeDetection.resolveConflict}
-        onReloadExternal={(content) => reloadFromExternalRef.current?.(content)}
+        currentModelId={model.id}
+        flush={persistence.flush}
+        onCreateModel={createAndOpen}
+        onOpenModel={openModel}
+        conflictHandlers={conflictHandlers}
         showToast={showToast}
         isPatModalOpen={isPatModalOpen}
         patModalAction={patModalAction}
@@ -852,6 +703,7 @@ export default function ThreatModelEditor({
         isSettingsModalOpen={isSettingsModalOpen}
         githubMetadata={githubMetadata}
         onCloseSettingsModal={closeSettingsModal}
+        onCredentialsChanged={invalidateCredentials}
         onSyncWithGitHub={githubMetadata ? handleSyncWithGitHub : undefined}
         showSyncModal={showSyncModal}
         syncResult={syncResult}
@@ -863,11 +715,8 @@ export default function ThreatModelEditor({
         onCommitModalClose={handleCommitModalClose}
         onCommit={handleCommit}
         requirePat={requirePat}
-        clearSaveState={clearSaveState}
-        cleanupPat={cleanupPat}
         isDarkMode={isDarkMode}
         onDarkModeChange={setIsDarkMode}
-        onMetadataLoad={(metadata) => setGitHubMetadata(metadata ?? null)}
         onGenerateShareLink={handleGenerateShareLink}
         threatModel={threatModel}
       />

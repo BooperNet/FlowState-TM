@@ -11,21 +11,15 @@ import {
   X,
   Folder,
 } from 'lucide-react';
-import { GitHubApiClient, GitHubApiError } from '../githubApi';
-import { clearPatIfNotPersisted } from '../utils/patStorage';
-import type {
-  GitHubDomain,
-  GitHubRepository,
-  GitHubBranch,
-  GitHubContent,
-  GitHubMetadata,
-} from '../types';
+import type { GitHubApiClient } from '../githubApi';
+import { errorMessage } from '../../../api/http';
+import type { GitHubThreatModelFile } from '@shared/api';
+import type { GitHubRepository, GitHubBranch, GitHubMetadata } from '@shared/github/types';
 import './GitHubLoadModal.css';
 
 export interface GitHubLoadModalProps {
   isOpen: boolean;
-  token: string;
-  domain: GitHubDomain;
+  client: GitHubApiClient;
   onFileSelect: (content: string, metadata: GitHubMetadata) => void;
   onClose: () => void;
   onError: (error: string) => void;
@@ -35,17 +29,16 @@ type LoadingState = 'idle' | 'loading' | 'error';
 
 export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
   isOpen,
-  token,
-  domain,
+  client,
   onFileSelect,
   onClose,
   onError,
 }) => {
-  const [client] = useState(() => new GitHubApiClient(token, domain));
+  const domain = client.getDomain();
   const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
   const [filteredRepositories, setFilteredRepositories] = useState<GitHubRepository[]>([]);
   const [branches, setBranches] = useState<GitHubBranch[]>([]);
-  const [threatModels, setThreatModels] = useState<GitHubContent[]>([]);
+  const [threatModels, setThreatModels] = useState<GitHubThreatModelFile[]>([]);
 
   const [repoSearchQuery, setRepoSearchQuery] = useState('');
   const [selectedOwner, setSelectedOwner] = useState<string>('');
@@ -97,9 +90,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
         
         setReposLoading('error');
         const message =
-          err instanceof GitHubApiError
-            ? err.message
-            : 'Failed to load repositories';
+          errorMessage(err, 'Failed to load repositories');
         onError(message);
       }
     };
@@ -143,9 +134,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
       } catch (err) {
         setBranchesLoading('error');
         const message =
-          err instanceof GitHubApiError
-            ? err.message
-            : 'Failed to load branches';
+          errorMessage(err, 'Failed to load branches');
         onError(message);
       }
     };
@@ -174,9 +163,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
       } catch (err) {
         setFilesLoading('error');
         const message =
-          err instanceof GitHubApiError
-            ? err.message
-            : 'Failed to load threat models';
+          errorMessage(err, 'Failed to load threat models');
         onError(message);
       }
     };
@@ -200,9 +187,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
       setHasMoreRepos(hasMore);
     } catch (err) {
       const message =
-        err instanceof GitHubApiError
-          ? err.message
-          : 'Failed to load more repositories';
+        errorMessage(err, 'Failed to load more repositories');
       onError(message);
     } finally {
       setIsLoadingMore(false);
@@ -237,7 +222,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
   );
 
   const handleFileClick = useCallback(
-    async (file: GitHubContent) => {
+    async (file: GitHubThreatModelFile) => {
       setFileLoading(file.path);
 
       try {
@@ -260,14 +245,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
 
         onFileSelect(content, metadata);
       } catch (err) {
-        const message =
-          err instanceof GitHubApiError
-            ? err.message
-            : err instanceof Error
-            ? `Failed to load file: ${err.message}`
-            : 'Failed to load file';
-        onError(message);
-        console.error('GitHub file load error:', err);
+        onError(`Failed to load file: ${errorMessage(err)}`);
       } finally {
         setFileLoading(null);
       }
@@ -290,18 +268,12 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
     } catch (err) {
       setFilesLoading('error');
       const message =
-        err instanceof GitHubApiError
-          ? err.message
-          : 'Failed to refresh files';
+        errorMessage(err, 'Failed to refresh files');
       onError(message);
     }
   }, [client, selectedOwner, selectedRepo, selectedBranch, onError]);
 
-  const handleClose = useCallback(() => {
-    // Clean up temporary PAT when modal is closed without selecting a file
-    clearPatIfNotPersisted();
-    onClose();
-  }, [onClose]);
+  const handleClose = onClose;
 
   if (!isOpen) {
     return null;
