@@ -5,21 +5,19 @@ description: |
   Push/pull/merge/rebase/copy between developer machine and repository
   Build application and deploy to target environment
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: source_code
     name: Source Code
     description: Text listing of commands, the information used to compile/assemble into an executable/application/script
-  
+
   - ref: env_secrets
     name: Environment Variables and Secrets
     description: Pieces of information needed to access and use the correct target environments.
-  
+
   - ref: runners
     name: Runners
     description: The containers and machines used to run all automation, including scan, build, and deploy.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: repository
     name: Repository
@@ -87,7 +85,6 @@ components:
       The resource to which the application is being built to and run from. 
       Could for example be a cloud subscription or an on-prem server.
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: developer->repository
     source: developer
@@ -175,7 +172,6 @@ data_flows:
     direction: unidirectional
     label: Fetch
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: github_org_boundary
     name: GitHub Org
@@ -185,13 +181,12 @@ boundaries:
     height: 339
     components: [repository, github_actions, secrets_store]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: compromised_developer_identity
     name: Compromised developer identity
     description: An attacker gains access to a developer’s credentials and pushes malicious code.
-    affected_data_flows: [developer->repository]
     affected_components: [developer, repository]
+    affected_data_flows: [developer->repository]
     affected_assets: [source_code]
 
   - ref: insider_threats
@@ -235,8 +230,8 @@ threats:
     description: |
       Both malicious and unintentional changes to workflows can cause excessive build triggers, or long and resource intensive builds. 
       This again can incur high compute costs, or unavailability of runners.
-    affected_data_flows: [repository->github_actions]
     affected_components: [repository, github_actions]
+    affected_data_flows: [repository->github_actions]
     affected_assets: [runners]
 
   - ref: pipeline_tampering
@@ -252,8 +247,8 @@ threats:
     description: |
       Code published to target environment contains vulnerabilities that can be
       exploited by an attacker.
-    affected_data_flows: [repository->github_actions, github_actions->target_environment]
     affected_components: [repository]
+    affected_data_flows: [repository->github_actions, github_actions->target_environment]
     affected_assets: [source_code]
 
   - ref: vulnerabilities_in_dependencies
@@ -269,15 +264,15 @@ threats:
     description: |
       Reusable workflows from external sources leaks internal or sensitive data,
       such as source code or secrets.
-    affected_data_flows: [reusable_workflows->github_actions]
     affected_components: [github_actions, reusable_workflows]
+    affected_data_flows: [reusable_workflows->github_actions]
     affected_assets: [runners, source_code, env_secrets]
 
   - ref: dependency_hijacking
     name: Dependency Hijacking
     description: Workflow depends on external actions or packages that get compromised or replaced
-    affected_data_flows: [reusable_workflows->github_actions]
     affected_components: [reusable_workflows, github_actions]
+    affected_data_flows: [reusable_workflows->github_actions]
     affected_assets: [runners]
 
   - ref: secrets_leakage_in_logs
@@ -286,11 +281,10 @@ threats:
       Sensitive environment variables are exposed in build logs, 
       either because they were stored as environment variables instead of secrets, 
       or because permutations of the secret during workflow run causes the secret masking of GitHub Actions to fail.
-    affected_data_flows: [secrets_store->github_actions]
     affected_components: [secrets_store, github_actions]
+    affected_data_flows: [secrets_store->github_actions]
     affected_assets: [env_secrets]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: branch_protection
     name: Branch protection
@@ -320,7 +314,7 @@ controls:
     description: Implement Static Analysis Security Testing in pipelines.
     mitigates: [vulnerabilities_in_code]
     implemented_in: [repository, github_actions]
-    
+
   - ref: workflow_pinning
     name: Workflow Pinning
     description: Pin references to external reusable workflows using SHA’s of specific commits

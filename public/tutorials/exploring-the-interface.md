@@ -37,3 +37,5 @@ The YAML view shows the raw source of your threat model. It is ideal for precise
 - **Syntax highlighting** — Errors and structure are highlighted for readability
 - **Copy & paste** — Move sections between threat models easily
 - **Full control** — Access every property, including those not exposed in the other views
+
+FlowState generates the YAML from the model in one consistent layout, so the same model always produces the same text and diffs stay small. YAML comments (`# ...`) are not kept: when you apply edits, the YAML is regenerated without them.

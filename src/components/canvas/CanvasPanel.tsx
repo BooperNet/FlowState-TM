@@ -63,7 +63,6 @@ export interface CanvasPanelProps {
   justExitedEditModeRef: React.RefObject<boolean>;
 
   // State management callbacks
-  updateYaml: (updater: (content: string) => string) => void;
   updateBoundaryMemberships: (currentNodes: any[]) => void;
   recordState: () => void;
   showToast: (message: string, type?: ToastType, duration?: number) => string;
@@ -112,7 +111,6 @@ export const CanvasPanel = memo(forwardRef<CanvasPanelHandle, CanvasPanelProps>(
     reactFlowWrapperRef,
     mousePositionRef,
     justExitedEditModeRef,
-    updateYaml,
     updateBoundaryMemberships,
     recordState,
     showToast,
@@ -160,7 +158,6 @@ export const CanvasPanel = memo(forwardRef<CanvasPanelHandle, CanvasPanelProps>(
     nodesRef,
     edgesRef,
     arrowKeyMovedNodesRef,
-    updateYaml,
     updateBoundaryMemberships,
     isComponentInsideBoundary,
     handleDataFlowLabelChange,
@@ -202,7 +199,6 @@ export const CanvasPanel = memo(forwardRef<CanvasPanelHandle, CanvasPanelProps>(
     setThreatModel,
     setNodes,
     setEdges,
-    updateYaml,
     updateBoundaryMemberships,
     recordState,
     showToast,

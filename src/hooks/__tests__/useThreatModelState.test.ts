@@ -2,65 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useThreatModelState } from '../useThreatModelState';
 import type { ThreatModel } from '../../types/threatModel';
-
-// Mock the yamlParser functions
-vi.mock('../../utils/yamlParser', () => ({
-  updateYamlField: vi.fn((content, section, ref, field, value) => {
-    return `${content}\n# Updated ${section}.${ref}.${field} = ${value}`;
-  }),
-  updateYamlTopLevelField: vi.fn((content, field, value) => {
-    return `${content}\n# Updated ${field} = ${value}`;
-  }),
-  renameDataFlowRef: vi.fn((content, oldRef, newRef) => {
-    return content.replace(new RegExp(oldRef, 'g'), newRef);
-  }),
-  normalizeYamlLegacyValues: vi.fn((content: string) => content),
-}));
+import { modelToYaml } from '../../utils/yamlParser';
 
 // Mock the refGenerators
 vi.mock('../../utils/refGenerators', () => ({
   generateDataFlowRef: vi.fn((source, dest, _direction, _existing) => {
     return `${source}->${dest}`;
-  }),
-}));
-
-// Mock the handlerFactory
-vi.mock('../../utils/handlerFactory', () => ({
-  createSimpleFieldHandler: vi.fn((section, field, setThreatModel, updateYaml, updateYamlFieldFn) => {
-    return (ref: string, value: any) => {
-      setThreatModel((prev: ThreatModel | null) => {
-        if (!prev) return prev;
-        const sectionKey = section as keyof ThreatModel;
-        const sectionArray = prev[sectionKey] as any[];
-        if (!sectionArray) return prev;
-        
-        return {
-          ...prev,
-          [sectionKey]: sectionArray.map((item) =>
-            item.ref === ref ? { ...item, [field]: value } : item
-          ),
-        };
-      });
-      updateYaml((content: string) => updateYamlFieldFn(content, section, ref, field, value));
-    };
-  }),
-  createArrayFieldHandler: vi.fn((section, field, setThreatModel, updateYaml, updateYamlFieldFn) => {
-    return (ref: string, value: any[]) => {
-      setThreatModel((prev: ThreatModel | null) => {
-        if (!prev) return prev;
-        const sectionKey = section as keyof ThreatModel;
-        const sectionArray = prev[sectionKey] as any[];
-        if (!sectionArray) return prev;
-        
-        return {
-          ...prev,
-          [sectionKey]: sectionArray.map((item) =>
-            item.ref === ref ? { ...item, [field]: value } : item
-          ),
-        };
-      });
-      updateYaml((content: string) => updateYamlFieldFn(content, section, ref, field, value));
-    };
   }),
 }));
 
@@ -181,7 +128,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -196,7 +142,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -211,7 +156,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -228,7 +172,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -243,7 +186,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -258,7 +200,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -276,7 +217,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -293,7 +233,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -310,7 +249,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -327,7 +265,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -344,7 +281,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -369,7 +305,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(modelWithAssets);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -388,7 +323,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -404,7 +338,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -419,7 +352,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -435,7 +367,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -456,7 +387,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setEdges(mockEdges);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -473,7 +403,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setEdges(mockEdges);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -503,7 +432,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(modelWithThreats);
         result.current.setEdges(mockEdges);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -521,7 +449,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -536,7 +463,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
@@ -547,35 +473,62 @@ describe('useThreatModelState', () => {
     });
   });
 
-  describe('YAML synchronization', () => {
-    it('should update YAML when simple field changes', () => {
+  describe('YAML derived from the model', () => {
+    it('regenerates YAML when a simple field changes', () => {
       const { result } = renderHook(() => useThreatModelState());
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
         result.current.handleAssetNameChange('asset-1', 'New Asset Name');
       });
 
-      expect(result.current.yamlContent).toContain('assets.asset-1.name = New Asset Name');
+      expect(result.current.yamlContent).toBe(modelToYaml(result.current.threatModel!));
+      expect(result.current.yamlContent).toContain('name: New Asset Name');
     });
 
-    it('should update YAML when array field changes', () => {
+    it('regenerates YAML when an array field changes', () => {
       const { result } = renderHook(() => useThreatModelState());
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       act(() => {
         result.current.handleThreatAffectedComponentsChange('threat-1', ['comp-1', 'comp-2']);
       });
 
-      expect(result.current.yamlContent).toContain('threats.threat-1.affected_components');
+      expect(result.current.yamlContent).toContain('affected_components: [comp-1, comp-2]');
+    });
+
+    it('keeps the loaded text (with comments) until the model changes', () => {
+      const { result } = renderHook(() => useThreatModelState());
+      const source = `# hand-written\n${modelToYaml(mockThreatModel)}`;
+
+      act(() => {
+        result.current.setYamlSource(source, mockThreatModel);
+        result.current.setThreatModel(mockThreatModel);
+      });
+      expect(result.current.yamlContent).toBe(source);
+
+      act(() => {
+        result.current.handleThreatModelNameChange('Renamed');
+      });
+      expect(result.current.yamlContent).toBe(modelToYaml(result.current.threatModel!));
+      expect(result.current.yamlContent).not.toContain('# hand-written');
+    });
+
+    it('treats an equal model as unchanged', () => {
+      const { result } = renderHook(() => useThreatModelState());
+      const source = `# hand-written\n${modelToYaml(mockThreatModel)}`;
+
+      act(() => {
+        result.current.setYamlSource(source, mockThreatModel);
+        result.current.setThreatModel(structuredClone(mockThreatModel));
+      });
+      expect(result.current.yamlContent).toBe(source);
     });
   });
 
@@ -595,7 +548,6 @@ describe('useThreatModelState', () => {
 
       act(() => {
         result.current.setThreatModel(mockThreatModel);
-        result.current.setYamlContent('name: Test');
       });
 
       expect(() => {
@@ -611,7 +563,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
-        result.current.setYamlContent('name: Test');
       });
 
       const originalNode2 = result.current.nodes[1];
@@ -640,7 +591,6 @@ describe('useThreatModelState', () => {
       act(() => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setEdges(multipleEdges);
-        result.current.setYamlContent('name: Test');
       });
 
       const originalEdge2 = result.current.edges[1];
@@ -661,7 +611,6 @@ describe('useThreatModelState', () => {
         result.current.setThreatModel(mockThreatModel);
         result.current.setNodes(mockNodes);
         result.current.setEdges(mockEdges);
-        result.current.setYamlContent('name: Test');
       });
 
       // Update component name

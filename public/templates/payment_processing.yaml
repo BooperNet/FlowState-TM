@@ -2,25 +2,23 @@ schema_version: '1.0'
 name: Payment Processing Flow
 description: Threat model for online payment processing including card data handling, payment gateway integration, and transaction completion.
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: payment_card_data
     name: Payment Card Data
     description: Credit/debit card numbers, CVV, expiration dates, and cardholder information (PCI DSS scope).
-  
+
   - ref: transaction_data
     name: Transaction Data
     description: Order details, amounts, currency, merchant information, and transaction status.
-  
+
   - ref: user_identity
     name: User Identity
     description: Customer account information linked to payment methods and transaction history.
-  
+
   - ref: payment_tokens
     name: Payment Tokens
     description: Tokenized payment credentials and session identifiers used for secure processing.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: customer
     name: Customer
@@ -93,7 +91,6 @@ components:
     description: Endpoint receiving payment status updates from payment gateway
     assets: [transaction_data, payment_tokens]
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: customer->web_application
     source: customer
@@ -183,7 +180,6 @@ data_flows:
     direction: unidirectional
     label: Email Receipt
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: pci_scope
     name: PCI DSS Scope
@@ -201,7 +197,6 @@ boundaries:
     height: 372
     components: [web_application, payment_form, application_backend, database, notification_service, webhook_handler]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: card_data_interception
     name: Card Data Interception
@@ -322,7 +317,6 @@ threats:
     affected_components: [application_backend, webhook_handler]
     affected_assets: [transaction_data]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: hosted_payment_page
     name: Hosted Payment Page

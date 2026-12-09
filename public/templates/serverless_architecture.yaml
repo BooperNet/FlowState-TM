@@ -2,29 +2,27 @@ schema_version: '1.0'
 name: Serverless Architecture
 description: Event-driven serverless application using managed cloud services including functions, API gateway, storage, and messaging.
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: user_data
     name: User Data
     description: Personal and business data submitted by users through the application including PII, documents, and transactions.
-  
+
   - ref: function_code
     name: Function Code
     description: Application logic deployed as serverless functions that processes requests and business operations.
-  
+
   - ref: api_credentials
     name: API Credentials
     description: Credentials and secrets used by functions to access databases, external APIs, and other cloud services.
-  
+
   - ref: events
     name: Events
     description: Messages and events flowing through the system triggering function executions and state changes.
-  
+
   - ref: stored_files
     name: Stored Files
     description: Files and objects stored in cloud storage including uploads, generated documents, and backups.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: client
     name: Client Application
@@ -105,7 +103,6 @@ components:
     description: Third-party APIs consumed by serverless functions
     assets: [user_data]
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: client<->api_gateway
     source: client
@@ -203,7 +200,6 @@ data_flows:
     direction: unidirectional
     label: Auth Token
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: cloud_account
     name: Cloud Account
@@ -213,7 +209,6 @@ boundaries:
     height: 466
     components: [api_gateway, auth_function, business_function, database, object_storage, message_queue, async_function, secrets_manager]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: function_over_privilege
     name: Function Over-Privilege
@@ -333,7 +328,6 @@ threats:
       patterns across distributed serverless components.
     affected_components: [api_gateway, business_function, async_function]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: least_privilege_iam
     name: Least Privilege IAM

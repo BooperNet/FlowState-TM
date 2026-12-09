@@ -1,7 +1,6 @@
 import * as yaml from 'js-yaml';
 import { parseYaml } from '../src/utils/yaml/yamlParser';
-import { updateYamlTopLevelField } from '../src/utils/yaml/yamlFieldUpdater';
-import { normalizeYamlWhitespace } from '../src/utils/yaml/yamlFormatter';
+import { modelToYaml } from '../src/utils/yaml/yamlFormatter';
 import type { ThreatModel } from '../src/types/threatModel';
 
 export const MAX_MODEL_BYTES = 2 * 1024 * 1024;
@@ -46,13 +45,26 @@ export function readName(content: string): string | null {
 }
 
 /**
- * The editor's canonical whitespace. Applied when a model enters the system
- * so opening it doesn't immediately rewrite (and re-save) the file.
+ * The editor's canonical text for a validated model. Stored when a model
+ * enters the system, so opening it doesn't rewrite (and re-save) the file.
+ * Comments are not kept.
  */
-export function normalizeModelYaml(content: string): string {
-  return normalizeYamlWhitespace(content);
+export function canonicalModelYaml(model: ThreatModel): string {
+  return modelToYaml(model);
 }
 
+/**
+ * Set the model name. A valid model is re-serialized; an in-progress edit
+ * that fails the schema only gets its top-level `name:` line replaced.
+ */
 export function renameModelYaml(content: string, name: string): string {
-  return updateYamlTopLevelField(content, 'name', name);
+  let model: ThreatModel | null = null;
+  try {
+    model = parseYaml(content);
+  } catch {
+    // fall through to the line edit
+  }
+  if (model) return modelToYaml({ ...model, name });
+  const line = yaml.dump({ name }, { lineWidth: -1 }).trimEnd();
+  return /^name:.*$/m.test(content) ? content.replace(/^name:.*$/m, () => line) : `${line}\n${content}`;
 }

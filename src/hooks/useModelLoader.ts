@@ -4,7 +4,7 @@ import { parseYaml } from '../utils/yamlParser';
 
 interface UseModelLoaderOptions {
   buildNodesAndEdges: (model: ThreatModel) => { nodes: any[]; edges: any[] };
-  setYamlContent: (content: string) => void;
+  setYamlSource: (content: string, model: ThreatModel) => void;
   setThreatModel: (model: ThreatModel | null) => void;
   setNodes: (nodes: any[] | ((prev: any[]) => any[])) => void;
   setEdges: (edges: any[] | ((prev: any[]) => any[])) => void;
@@ -14,7 +14,7 @@ interface UseModelLoaderOptions {
 
 export function useModelLoader({
   buildNodesAndEdges,
-  setYamlContent,
+  setYamlSource,
   setThreatModel,
   setNodes,
   setEdges,
@@ -28,26 +28,26 @@ export function useModelLoader({
    */
   const loadFromContent = useCallback((content: string) => {
     const model = parseYaml(content);
-    setYamlContent(content);
+    setYamlSource(content, model);
     setThreatModel(model);
     const { nodes, edges } = buildNodesAndEdges(model);
     setNodes(nodes);
     setEdges(edges);
     clearHistory();
     pendingFitViewRef.current = true;
-  }, [buildNodesAndEdges, clearHistory, setYamlContent, setThreatModel, setNodes, setEdges, pendingFitViewRef]);
+  }, [buildNodesAndEdges, clearHistory, setYamlSource, setThreatModel, setNodes, setEdges, pendingFitViewRef]);
 
   /**
    * Apply manual YAML edits: update the diagram but keep undo history and the
-   * viewport (the user is actively editing).
+   * viewport (the user is actively editing). The YAML text is then regenerated
+   * from the model, like after any other edit.
    */
-  const loadFromYamlUpdate = useCallback((updatedModel: ThreatModel, newYamlContent: string) => {
+  const loadFromYamlUpdate = useCallback((updatedModel: ThreatModel) => {
     setThreatModel(updatedModel);
-    setYamlContent(newYamlContent);
     const { nodes, edges } = buildNodesAndEdges(updatedModel);
     setNodes(nodes);
     setEdges(edges);
-  }, [buildNodesAndEdges, setThreatModel, setYamlContent, setNodes, setEdges]);
+  }, [buildNodesAndEdges, setThreatModel, setNodes, setEdges]);
 
   return { loadFromContent, loadFromYamlUpdate };
 }

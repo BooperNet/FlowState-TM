@@ -4,7 +4,7 @@ import type { GitHubMetadata } from '@shared/github/types';
 import type { ConflictResponse, ModelDetail, ShareResponse, UpdateModelResponse } from '@shared/api';
 import type { ModelStore, ShareStore } from '../store.ts';
 import { GitHubMetadataSchema, HttpError, ModelIdSchema, parseBody } from '../http.ts';
-import { normalizeModelYaml, readName, renameModelYaml, validateModel } from '../yaml.ts';
+import { canonicalModelYaml, readName, renameModelYaml, validateModel } from '../yaml.ts';
 
 const CreateBody = z.object({
   content: z.string().min(1),
@@ -32,7 +32,7 @@ export function registerModelRoutes(app: FastifyInstance, models: ModelStore, sh
 
   const createFrom = (owner: string, raw: string, github: GitHubMetadata | null = null): ModelDetail => {
     const parsed = validateModel(raw);
-    const content = normalizeModelYaml(raw);
+    const content = canonicalModelYaml(parsed);
     return models.create(owner, { name: parsed.name?.trim() || 'Untitled', content, github });
   };
 

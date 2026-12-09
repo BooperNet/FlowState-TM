@@ -27,13 +27,10 @@ vi.mock('@xyflow/react', () => ({
 }));
 
 // Mock the utility functions
-vi.mock('../../utils/yamlParser', () => ({
+vi.mock('../../utils/yamlParser', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/yamlParser')>()),
   fetchYamlContent: vi.fn(),
   parseYaml: vi.fn(),
-  updateYamlField: vi.fn((content) => content),
-  appendYamlItem: vi.fn((content) => content),
-  removeYamlItem: vi.fn((content) => content),
-  removeRefFromArrayFields: vi.fn((content) => content),
 }));
 
 vi.mock('../../utils/flowTransformer', () => ({

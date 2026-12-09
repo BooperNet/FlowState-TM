@@ -4,7 +4,6 @@ import type { ThreatModel, ComponentType, ComponentColor } from '../types/threat
 import { isComponentInsideBoundary } from '../utils/geometryHelpers';
 import { findUnoccupiedPosition } from '../utils/navigationHelpers';
 import { sortNodesByRenderOrder } from '../utils/flowTransformer';
-import { updateYamlField, appendYamlItem, removeRefFromArrayFields, removeYamlItem } from '../utils/yamlParser';
 import {
   generateComponentRef,
   generateBoundaryRef,
@@ -25,7 +24,6 @@ export interface UseEntityOperationsOptions {
   setThreatModel: (updater: ThreatModel | null | ((prev: ThreatModel | null) => ThreatModel | null)) => void;
   setNodes: (updater: any[] | ((prev: any[]) => any[])) => void;
   setEdges: (updater: any[] | ((prev: any[]) => any[])) => void;
-  updateYaml: (updater: (content: string) => string) => void;
   recordState: () => void;
   /** Read via ref only — not used as a callback dependency to avoid cascading re-renders */
   isEditingMode: boolean;
@@ -48,7 +46,6 @@ export function useEntityOperations({
   setThreatModel,
   setNodes,
   setEdges,
-  updateYaml,
   recordState,
   isEditingMode,
   setIsEditingMode,
@@ -109,12 +106,10 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'assets', newAsset));
-
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   const handleCreateAsset = useCallback((name: string): string => {
     const ref = generateAssetRef(threatModelRef.current);
@@ -133,14 +128,12 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'assets', newAsset));
-
     setTimeout(() => {
       recordState();
     }, 0);
 
     return ref;
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   const handleRemoveAsset = useCallback((assetRef: string): void => {
     setThreatModel(
@@ -165,16 +158,10 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => {
-      let updated = removeYamlItem(content, 'assets', assetRef);
-      updated = removeRefFromArrayFields(updated, assetRef, ['assets', 'affected_assets']);
-      return updated;
-    });
-
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   // ── Threat operations ────────────────────────────────────────────
 
@@ -195,12 +182,10 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'threats', newThreat));
-
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   const handleRemoveThreat = useCallback((threatRef: string): void => {
     setThreatModel(
@@ -219,16 +204,10 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => {
-      let updated = removeYamlItem(content, 'threats', threatRef);
-      updated = removeRefFromArrayFields(updated, threatRef, ['mitigates']);
-      return updated;
-    });
-
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   // ── Control operations ───────────────────────────────────────────
 
@@ -249,14 +228,12 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'controls', newControl));
-
     setTimeout(() => {
       recordState();
     }, 0);
 
     return ref;
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   const handleAddControl = useCallback((): void => {
     const ref = generateControlRef(threatModelRef.current);
@@ -275,12 +252,10 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'controls', newControl));
-
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   const handleRemoveControl = useCallback((controlRef: string): void => {
     setThreatModel(
@@ -290,12 +265,10 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => removeYamlItem(content, 'controls', controlRef));
-
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, recordState]);
+  }, [recordState]);
 
   // ── Data flow operations ─────────────────────────────────────────
 
@@ -316,18 +289,12 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => {
-      let updated = removeYamlItem(content, 'data_flows', dataFlowRef);
-      updated = removeRefFromArrayFields(updated, dataFlowRef, ['affected_data_flows']);
-      return updated;
-    });
-
     setEdges((prevEdges: any[]) => prevEdges.filter((e: any) => e.id !== dataFlowRef));
 
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, setEdges, recordState]);
+  }, [setEdges, recordState]);
 
   // ── Component operations ─────────────────────────────────────────
 
@@ -377,8 +344,6 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'components', newComponent));
-
     const newNode = {
       id: ref,
       type: 'threatModelNode',
@@ -412,7 +377,7 @@ export function useEntityOperations({
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, handleComponentNameChange, handleEditModeChange, handleComponentTypeChange, handleComponentColorChange, handleComponentDescriptionChange, handleComponentAssetsChange, handleCreateAsset, handleSelectNode, recordState]);
+  }, [handleComponentNameChange, handleEditModeChange, handleComponentTypeChange, handleComponentColorChange, handleComponentDescriptionChange, handleComponentAssetsChange, handleCreateAsset, handleSelectNode, recordState]);
 
   const handleRemoveComponent = useCallback((componentRef: string): void => {
     const connectedEdgeIds = edgesRef.current
@@ -452,27 +417,13 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => {
-      let updated = removeYamlItem(content, 'components', componentRef);
-      updated = removeRefFromArrayFields(updated, componentRef, [
-        'components',
-        'affected_components',
-        'implemented_in',
-      ]);
-      for (const edgeId of connectedEdgeIds) {
-        updated = removeYamlItem(updated, 'data_flows', edgeId);
-        updated = removeRefFromArrayFields(updated, edgeId, ['affected_data_flows']);
-      }
-      return updated;
-    });
-
     setNodes((prevNodes: any[]) => prevNodes.filter((n: any) => n.id !== componentRef));
     setEdges((prevEdges: any[]) => prevEdges.filter((e: any) => e.source !== componentRef && e.target !== componentRef));
 
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, setNodes, setEdges, recordState]);
+  }, [setNodes, setEdges, recordState]);
 
   // ── Boundary operations ──────────────────────────────────────────
 
@@ -529,8 +480,6 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => appendYamlItem(content, 'boundaries', newBoundary));
-
     const newNode = {
       id: ref,
       type: 'boundaryNode',
@@ -554,7 +503,7 @@ export function useEntityOperations({
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, handleEditModeChange, handleBoundaryNameChange, handleBoundaryResizeEnd, recordState]);
+  }, [handleEditModeChange, handleBoundaryNameChange, handleBoundaryResizeEnd, recordState]);
 
   const handleRemoveBoundary = useCallback((boundaryRef: string): void => {
     setThreatModel(
@@ -564,14 +513,12 @@ export function useEntityOperations({
       })
     );
 
-    updateYaml((content) => removeYamlItem(content, 'boundaries', boundaryRef));
-
     setNodes((prevNodes: any[]) => prevNodes.filter((n: any) => n.id !== boundaryRef));
 
     setTimeout(() => {
       recordState();
     }, 0);
-  }, [updateYaml, setNodes, recordState]);
+  }, [setNodes, recordState]);
 
   const updateBoundaryMemberships = useCallback(
     (currentNodes: any[]) => {
@@ -615,16 +562,8 @@ export function useEntityOperations({
         })
       );
 
-      updateYaml((content) => {
-        let updated = content;
-        boundaryMemberships.forEach((members, boundaryRef) => {
-          const components = Array.from(members);
-          updated = updateYamlField(updated, 'boundaries', boundaryRef, 'components', components.length > 0 ? components : undefined);
-        });
-        return updated;
-      });
     },
-    [updateYaml]
+    []
   );
 
   return {

@@ -18,6 +18,7 @@ import { useGitHubIntegration } from '../integrations/github/hooks/useGitHubInte
 import type { ModelDetail } from '@shared/api';
 
 import { useToast } from '../contexts/ToastContext';
+import { hasYamlComments } from '../utils/yamlParser';
 // Lazy load YamlEditor and its heavy dependencies (syntax-highlighter)
 const YamlEditor = lazy(() => import('./YamlEditor'));
 // Tutorials pull in the markdown pipeline; load it only when the tab is opened.
@@ -59,7 +60,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     setNodes,
     setEdges,
     setThreatModel,
-    setYamlContent,
+    setYamlSource,
     setIsDraggingEdge,
     setIsDraggingNode,
     setIsEditingMode,
@@ -67,7 +68,6 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     nodesRef,
     edgesRef,
     arrowKeyMovedNodesRef,
-    updateYaml,
     canUndo,
     canRedo,
     undo,
@@ -198,7 +198,6 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     setThreatModel,
     setNodes,
     setEdges,
-    updateYaml,
     recordState,
     isEditingMode,
     setIsEditingMode,
@@ -255,12 +254,15 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     localStorage.setItem('darkMode', JSON.stringify(isDarkMode));
   }, [isDarkMode]);
 
-  // Sync YAML content to editor ref after state updates
+  // Sync YAML content to editor ref after state updates. `yamlEditorSync`
+  // also forces a refresh after Apply when the text itself didn't change
+  // (e.g. only comments were added), so the editor shows what is saved.
+  const [yamlEditorSync, setYamlEditorSync] = useState(0);
   useEffect(() => {
     if (yamlEditorRef.current) {
       yamlEditorRef.current.setContent(yamlContent);
     }
-  }, [yamlContent]);
+  }, [yamlContent, yamlEditorSync]);
 
   // Update all node availableAssets when threat model assets change
   useEffect(() => {
@@ -310,7 +312,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
   // Model loading: centralised load-from-content and YAML-update helpers
   const { loadFromContent, loadFromYamlUpdate } = useModelLoader({
     buildNodesAndEdges,
-    setYamlContent,
+    setYamlSource,
     setThreatModel,
     setNodes,
     setEdges,
@@ -327,10 +329,22 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     try {
       loadFromContent(model.content);
       setLoaded(true);
+      if (hasYamlComments(model.content)) {
+        showToast('This file has YAML comments. They will be removed when you change the model.', 'info');
+      }
     } catch (err) {
       setLoadError(errorMessage(err, 'This model could not be parsed.'));
     }
-  }, [loadFromContent, model.content]);
+  }, [loadFromContent, model.content, showToast]);
+
+  /** Apply edits from the YAML tab; the text is then regenerated from the model. */
+  const handleYamlApply = useCallback((updatedModel: ThreatModel, text: string) => {
+    loadFromYamlUpdate(updatedModel);
+    setYamlEditorSync((n) => n + 1);
+    if (hasYamlComments(text)) {
+      showToast('YAML comments are not kept. The YAML is generated from the model.', 'warning');
+    }
+  }, [loadFromYamlUpdate, showToast]);
 
   /** Adopt a newer server version (another tab saved, or the user chose it in a conflict). */
   reloadRef.current = (current: ModelDetail) => {
@@ -401,7 +415,6 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     githubMetadata,
     setGitHubMetadata,
     setThreatModel,
-    setYamlContent,
     loadFromContent,
     requirePat,
     invalidateCredentials,
@@ -588,7 +601,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
                         <YamlEditor 
                           ref={isFirstYaml ? yamlEditorRef : undefined}
                           initialContent={yamlContent}
-                          onUpdate={loadFromYamlUpdate}
+                          onUpdate={handleYamlApply}
                         />
                       </Suspense>
                     )}
@@ -621,7 +634,6 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
                     reactFlowWrapperRef={reactFlowWrapperRef}
                     mousePositionRef={mousePositionRef}
                     justExitedEditModeRef={justExitedEditModeRef}
-                    updateYaml={updateYaml}
                     updateBoundaryMemberships={updateBoundaryMemberships}
                     recordState={recordState}
                     showToast={showToast}

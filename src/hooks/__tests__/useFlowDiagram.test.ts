@@ -3,25 +3,6 @@ import { renderHook, act } from '@testing-library/react';
 import { useFlowDiagram } from '../useFlowDiagram';
 import type { ThreatModel } from '../../types/threatModel';
 
-// Mock the yamlParser functions
-vi.mock('../../utils/yamlParser', () => ({
-  updateYamlField: vi.fn((content, section, ref, field, value) => {
-    return `${content}\n# Updated ${section}.${ref}.${field} = ${value}`;
-  }),
-  appendYamlItem: vi.fn((content, section, item) => {
-    return `${content}\n# Appended ${section} item: ${JSON.stringify(item)}`;
-  }),
-  renameDataFlowRef: vi.fn((content, oldRef, newRef) => {
-    return content.replace(new RegExp(oldRef, 'g'), newRef);
-  }),
-  removeYamlItem: vi.fn((content, section, ref) => {
-    return `${content}\n# Removed ${section}.${ref}`;
-  }),
-  removeRefFromArrayFields: vi.fn((content, ref, fields) => {
-    return `${content}\n# Removed ${ref} from fields: ${fields.join(', ')}`;
-  }),
-}));
-
 // Mock the refGenerators
 vi.mock('../../utils/refGenerators', () => ({
   generateDataFlowRef: vi.fn((source, dest, _direction, existing) => {
@@ -136,7 +117,6 @@ describe('useFlowDiagram', () => {
   let setThreatModel: any;
   let setIsDraggingNode: any;
   let setIsEditingMode: any;
-  let updateYaml: any;
   let updateBoundaryMemberships: any;
   let isComponentInsideBoundary: any;
   let handleDataFlowLabelChange: any;
@@ -160,11 +140,6 @@ describe('useFlowDiagram', () => {
     setThreatModel = vi.fn() as any;
     setIsDraggingNode = vi.fn() as any;
     setIsEditingMode = vi.fn() as any;
-    updateYaml = vi.fn((updater) => {
-      if (typeof updater === 'function') {
-        return updater('yaml content');
-      }
-    }) as any;
     updateBoundaryMemberships = vi.fn() as any;
     isComponentInsideBoundary = vi.fn() as any;
     handleDataFlowLabelChange = vi.fn() as any;
@@ -187,7 +162,6 @@ describe('useFlowDiagram', () => {
     nodesRef: { current: mockNodes },
     edgesRef: { current: mockEdges },
     arrowKeyMovedNodesRef: { current: new Set<string>() },
-    updateYaml,
     updateBoundaryMemberships,
     isComponentInsideBoundary,
     handleDataFlowLabelChange,
@@ -246,7 +220,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
       expect(setEdges).toHaveBeenCalled();
     });
 
@@ -258,7 +231,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should update boundary memberships when boundary is moved', () => {
@@ -305,7 +277,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
       expect(setEdges).toHaveBeenCalled();
     });
 
@@ -355,7 +326,7 @@ describe('useFlowDiagram', () => {
       expect(updateBoundaryMemberships).toHaveBeenCalled();
     });
 
-    it('should update component position in threatModel and YAML', () => {
+    it('should update component position in threatModel', () => {
       const { result } = renderHook(() => useFlowDiagram(createHookParams()));
 
       act(() => {
@@ -367,7 +338,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should round position values to nearest integer', () => {
@@ -399,7 +369,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
   });
 
@@ -441,7 +410,7 @@ describe('useFlowDiagram', () => {
       expect(updateBoundaryMemberships).toHaveBeenCalled();
     });
 
-    it('should update positions for all selected nodes in threatModel and YAML', () => {
+    it('should update positions for all selected nodes in threatModel', () => {
       const { result } = renderHook(() => useFlowDiagram(createHookParams()));
 
       act(() => {
@@ -453,7 +422,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should handle empty selection', () => {
@@ -480,7 +448,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
       expect(setEdges).toHaveBeenCalled();
     });
 
@@ -495,7 +462,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should remove all connected edges when deleting multiple components', () => {
@@ -527,7 +493,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
       expect(setEdges).toHaveBeenCalled();
     });
 
@@ -544,7 +509,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).not.toHaveBeenCalled();
-      expect(updateYaml).not.toHaveBeenCalled();
       expect(setEdges).not.toHaveBeenCalled();
     });
 
@@ -639,7 +603,6 @@ describe('useFlowDiagram', () => {
 
       expect(setEdges).toHaveBeenCalled();
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should prevent reconnecting to self', () => {
@@ -676,7 +639,7 @@ describe('useFlowDiagram', () => {
         result.current.onReconnect(oldEdge, newConnection);
       });
 
-      expect(updateYaml).toHaveBeenCalled();
+      expect(setThreatModel).toHaveBeenCalled();
     });
 
     it('should update affected data flows in threats when ref changes', () => {
@@ -730,7 +693,7 @@ describe('useFlowDiagram', () => {
         vi.advanceTimersByTime(400);
       });
 
-      expect(updateYaml).toHaveBeenCalled();
+      expect(setThreatModel).toHaveBeenCalled();
       expect(arrowKeyMovedNodes.size).toBe(0); // Should be cleared
     });
 
@@ -747,8 +710,8 @@ describe('useFlowDiagram', () => {
         vi.advanceTimersByTime(100);
       });
 
-      // updateYaml should not be called for non-arrow keys
-      expect(updateYaml).not.toHaveBeenCalled();
+      // The model should not be updated for non-arrow keys
+      expect(setThreatModel).not.toHaveBeenCalled();
     });
 
     it('should debounce rapid arrow key presses', () => {
@@ -775,8 +738,8 @@ describe('useFlowDiagram', () => {
         vi.advanceTimersByTime(400);
       });
 
-      // Should only update YAML once after debounce
-      expect(updateYaml).toHaveBeenCalledTimes(1);
+      // Should only update the model once after debounce
+      expect(setThreatModel).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -820,7 +783,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should handle removal of multiple edges at once', () => {
@@ -834,7 +796,6 @@ describe('useFlowDiagram', () => {
       });
 
       expect(setThreatModel).toHaveBeenCalled();
-      expect(updateYaml).toHaveBeenCalled();
     });
 
     it('should handle onNodeDragStop with no position', () => {

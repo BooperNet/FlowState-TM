@@ -2,25 +2,23 @@ schema_version: '1.0'
 name: Mobile Application with Backend
 description: A mobile application that communicates with backend services to provide functionality to end users.
 
-# Assets - Represents data or resources that need protection
 assets:
   - ref: user_data
     name: User Data
     description: Personal information, preferences, and activity data of mobile app users including email, profile information, and usage patterns.
-  
+
   - ref: auth_tokens
     name: Authentication Tokens
     description: JWT tokens, session tokens, or OAuth tokens used to authenticate users and authorize access to backend services.
-  
+
   - ref: api_keys
     name: API Keys
     description: Keys embedded in the mobile app to authenticate the app itself with backend services and third-party APIs.
-  
+
   - ref: app_binary
     name: Application Binary
     description: The compiled mobile application package (APK/IPA) that can be reverse engineered to extract secrets or understand app logic.
 
-# Components - Represents the objects in a threat model (users, applications, databases, etc.)
 components:
   - ref: mobile_app
     name: Mobile Application
@@ -77,7 +75,6 @@ components:
     description: Third-party service for tracking app usage and user behavior
     assets: [user_data]
 
-# Data Flows - Represents connections between components with data flowing between them
 data_flows:
   - ref: mobile_user->mobile_app
     source: mobile_user
@@ -135,7 +132,6 @@ data_flows:
     direction: unidirectional
     label: Usage Data
 
-# Boundaries - Represents trust boundaries in the system
 boundaries:
   - ref: backend_infrastructure
     name: Backend Infrastructure
@@ -145,7 +141,6 @@ boundaries:
     height: 357
     components: [api_gateway, auth_service, application_backend, database]
 
-# Threats - Represents potential security threats to the system
 threats:
   - ref: reverse_engineering
     name: Reverse Engineering
@@ -238,11 +233,10 @@ threats:
     description: |
       Sensitive user data is sent to third-party analytics or advertising services 
       without proper anonymization or user consent, leading to privacy violations.
-    affected_data_flows: [mobile_app->analytics_service]
     affected_components: [analytics_service, mobile_app]
+    affected_data_flows: [mobile_app->analytics_service]
     affected_assets: [user_data]
 
-# Controls - Represents security measures implemented to mitigate threats
 controls:
   - ref: code_obfuscation
     name: Code Obfuscation

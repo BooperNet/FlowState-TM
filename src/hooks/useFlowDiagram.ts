@@ -7,7 +7,6 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { produce } from 'immer';
 import { applyNodeChanges, applyEdgeChanges } from '@xyflow/react';
 import type { ThreatModel, Direction } from '../types/threatModel';
-import { updateYamlField, appendYamlItem, renameDataFlowRef, removeYamlItem, removeRefFromArrayFields } from '../utils/yamlParser';
 import { generateDataFlowRef } from '../utils/refGenerators';
 import { findClosestNode, getEdgeLabelPosition } from './useCanvasNavigation';
 import { sortNodesByRenderOrder } from '../utils/flowTransformer';
@@ -26,7 +25,6 @@ export interface UseFlowDiagramParams {
   nodesRef: React.RefObject<any[]>;
   edgesRef: React.RefObject<any[]>;
   arrowKeyMovedNodesRef: React.RefObject<Set<string>>;
-  updateYaml: (updater: (content: string) => string) => void;
   updateBoundaryMemberships: (currentNodes: any[]) => void;
   isComponentInsideBoundary: (componentX: number, componentY: number, boundary: any) => boolean;
   handleDataFlowLabelChange: (ref: string, newLabel: string) => void;
@@ -58,7 +56,6 @@ export function useFlowDiagram({
   nodesRef,
   edgesRef,
   arrowKeyMovedNodesRef,
-  updateYaml,
   updateBoundaryMemberships,
   handleDataFlowLabelChange,
   handleDataFlowDirectionChange,
@@ -237,33 +234,6 @@ export function useFlowDiagram({
             setEdges((eds) => eds.filter((e) => !allConnectedEdgeIds.includes(e.id)));
           }
           
-          // Update YAML in a single pass for all deletions
-          updateYaml((content) => {
-            let updated = content;
-            
-            // Remove all components and their references
-            for (const nodeId of componentIdsToRemove) {
-              updated = removeYamlItem(updated, 'components', nodeId);
-              updated = removeRefFromArrayFields(updated, nodeId, [
-                'components',           // in boundaries
-                'affected_components',  // in threats
-                'implemented_in',       // in controls
-              ]);
-            }
-            
-            // Remove all connected data flows
-            for (const edgeId of allConnectedEdgeIds) {
-              updated = removeYamlItem(updated, 'data_flows', edgeId);
-              updated = removeRefFromArrayFields(updated, edgeId, ['affected_data_flows']);
-            }
-            
-            // Remove all boundaries
-            for (const nodeId of boundaryIdsToRemove) {
-              updated = removeYamlItem(updated, 'boundaries', nodeId);
-            }
-            
-            return updated;
-          });
         }
         
         // After deletion, select the closest node if something was deleted
@@ -320,7 +290,7 @@ export function useFlowDiagram({
 
         // If a boundary changed, schedule a debounced membership update.
         // During drag this fires every frame — debounce to avoid O(B×C) geometry
-        // checks + setThreatModel + updateYaml on every animation frame.
+        // checks + setThreatModel on every animation frame.
         if (hasBoundaryChange) {
           if (boundaryMembershipTimeoutRef.current) {
             clearTimeout(boundaryMembershipTimeoutRef.current);
@@ -403,7 +373,7 @@ export function useFlowDiagram({
         return needsSort ? sortNodesByRenderOrder(updatedNodes) : updatedNodes;
       });
     },
-    [updateBoundaryMemberships, updateYaml, setNodes, setEdges, setThreatModel, nodesRef, edgesRef, arrowKeyMovedNodesRef, debouncedRecordState],
+    [updateBoundaryMemberships, setNodes, setEdges, setThreatModel, nodesRef, edgesRef, arrowKeyMovedNodesRef, debouncedRecordState],
   );
   
   const onEdgesChange = useCallback(
@@ -436,12 +406,6 @@ export function useFlowDiagram({
             })
           );
           
-          // Update YAML - remove data flow and all references to it
-          updateYaml((content) => {
-            let updated = removeYamlItem(content, 'data_flows', edgeId);
-            updated = removeRefFromArrayFields(updated, edgeId, ['affected_data_flows']);
-            return updated;
-          });
         });
         
         // After edge deletion, select the closest node
@@ -470,10 +434,10 @@ export function useFlowDiagram({
       
       setEdges((edgesSnapshot) => applyEdgeChanges(changes, edgesSnapshot));
     },
-    [updateYaml, setEdges, setNodes, setThreatModel, nodesRef, edgesRef, debouncedRecordState],
+    [setEdges, setNodes, setThreatModel, nodesRef, edgesRef, debouncedRecordState],
   );
 
-  // Handle node drag stop to detect boundary membership changes and update YAML
+  // Handle node drag stop to detect boundary membership changes and save final positions
   // The third parameter 'nodes' contains all nodes being dragged (for multi-selection)
   const onNodeDragStop = useCallback(
     (_event: any, node: any, draggedNodes: any[]) => {
@@ -514,28 +478,12 @@ export function useFlowDiagram({
         })
       );
       
-      // Update YAML with the final positions for all dragged nodes in a single pass
-      updateYaml((content) => {
-        let updated = content;
-        for (const draggedNode of nodesToUpdate) {
-          if (!draggedNode?.position) continue;
-          const x = Math.round(draggedNode.position.x);
-          const y = Math.round(draggedNode.position.y);
-          const isComponent = draggedNode.type === 'threatModelNode';
-          const section = isComponent ? 'components' : 'boundaries';
-          
-          updated = updateYamlField(updated, section, draggedNode.id, 'x', x);
-          updated = updateYamlField(updated, section, draggedNode.id, 'y', y);
-        }
-        return updated;
-      });
-      
       // Record state for undo/redo after the node movement is complete
       setTimeout(() => {
         recordState();
       }, 0);
     },
-    [updateBoundaryMemberships, updateYaml, setIsDraggingNode, setNodes, setThreatModel, recordState]
+    [updateBoundaryMemberships, setIsDraggingNode, setNodes, setThreatModel, recordState]
   );
 
   const onNodeDragStart = useCallback(
@@ -584,28 +532,12 @@ export function useFlowDiagram({
         })
       );
       
-      // Update YAML with the final positions for all selected nodes
-      updateYaml((content) => {
-        let updated = content;
-        for (const selectedNode of selectedNodes) {
-          if (!selectedNode?.position) continue;
-          const x = Math.round(selectedNode.position.x);
-          const y = Math.round(selectedNode.position.y);
-          const isComponent = selectedNode.type === 'threatModelNode';
-          const section = isComponent ? 'components' : 'boundaries';
-          
-          updated = updateYamlField(updated, section, selectedNode.id, 'x', x);
-          updated = updateYamlField(updated, section, selectedNode.id, 'y', y);
-        }
-        return updated;
-      });
-      
       // Record state for undo/redo
       setTimeout(() => {
         recordState();
       }, 0);
     },
-    [updateBoundaryMemberships, updateYaml, setIsDraggingNode, setNodes, setThreatModel, recordState]
+    [updateBoundaryMemberships, setIsDraggingNode, setNodes, setThreatModel, recordState]
   );
 
   const onSelectionDragStart = useCallback(
@@ -645,7 +577,7 @@ export function useFlowDiagram({
     }
   }, [isDraggingNode, setNodes]);
 
-  // Handle arrow key releases to update threat model state and YAML after arrow key movement
+  // Handle arrow key releases to update threat model state after arrow key movement
   useEffect(() => {
     const handleKeyUp = (event: KeyboardEvent) => {
       // Only process arrow keys
@@ -658,10 +590,10 @@ export function useFlowDiagram({
         clearTimeout(keyPressTimeoutRef.current);
       }
       
-      // Set a timeout to update threat model state and YAML after arrow key is released
+      // Set a timeout to update threat model state after arrow key is released
       // This batches multiple rapid key presses
       keyPressTimeoutRef.current = setTimeout(() => {
-        // Update threat model state and YAML for all nodes that were moved
+        // Update threat model state for all nodes that were moved
         if (arrowKeyMovedNodesRef.current.size > 0) {
           const movedNodes = Array.from(arrowKeyMovedNodesRef.current);
           
@@ -694,26 +626,6 @@ export function useFlowDiagram({
             })
           );
           
-          // Update YAML with final positions
-          updateYaml((content) => {
-            let updated = content;
-            
-            movedNodes.forEach((nodeId) => {
-              const node = nodesRef.current.find((n) => n.id === nodeId);
-              if (node?.position) {
-                const x = Math.round(node.position.x);
-                const y = Math.round(node.position.y);
-                const isComponent = node.type === 'threatModelNode';
-                const section = isComponent ? 'components' : 'boundaries';
-                
-                updated = updateYamlField(updated, section, nodeId, 'x', x);
-                updated = updateYamlField(updated, section, nodeId, 'y', y);
-              }
-            });
-            
-            return updated;
-          });
-          
           // Clear the set after updating
           arrowKeyMovedNodesRef.current.clear();
         }
@@ -729,7 +641,7 @@ export function useFlowDiagram({
         clearTimeout(keyPressTimeoutRef.current);
       }
     };
-  }, [updateYaml, setThreatModel, nodesRef, arrowKeyMovedNodesRef]);
+  }, [setThreatModel, nodesRef, arrowKeyMovedNodesRef]);
   
   // Cleanup timeouts on unmount
   useEffect(() => {
@@ -794,9 +706,6 @@ export function useFlowDiagram({
         })
       );
       
-      // Append to YAML
-      updateYaml((content) => appendYamlItem(content, 'data_flows', newDataFlow));
-      
       // Generate a unique ID for the edge
       const edgeId = dataFlowRef;
       
@@ -834,7 +743,7 @@ export function useFlowDiagram({
         recordState();
       }, 0);
     },
-    [handleDataFlowLabelChange, handleDataFlowDirectionChange, handleToggleDirectionAndReverse, updateYaml, setThreatModel, setEdges, setNodes, setIsEditingMode, recordState, threatModelRef],
+    [handleDataFlowLabelChange, handleDataFlowDirectionChange, handleToggleDirectionAndReverse, setThreatModel, setEdges, setNodes, setIsEditingMode, recordState, threatModelRef],
   );
 
   // Handle edge reconnection
@@ -914,28 +823,8 @@ export function useFlowDiagram({
         })
       );
       
-      // Update YAML - update source, destination, connection points, and rename ref
-      updateYaml((content) => {
-        let updated = content;
-        if (oldEdge.source !== newSource) {
-          updated = updateYamlField(updated, 'data_flows', oldRef, 'source', newSource);
-        }
-        if (oldEdge.target !== newTarget) {
-          updated = updateYamlField(updated, 'data_flows', oldRef, 'destination', newTarget);
-        }
-        if (oldEdge.sourceHandle !== newSourcePoint && newSourcePoint) {
-          updated = updateYamlField(updated, 'data_flows', oldRef, 'source_point', newSourcePoint);
-        }
-        if ((oldEdge.targetHandle?.substring(7) || oldEdge.targetHandle) !== newTargetPoint && newTargetPoint) {
-          updated = updateYamlField(updated, 'data_flows', oldRef, 'destination_point', newTargetPoint);
-        }
-        if (refChanged) {
-          updated = renameDataFlowRef(updated, oldRef, newRef);
-        }
-        return updated;
-      });
     },
-    [updateYaml, handleDataFlowLabelChange, handleDataFlowDirectionChange, handleToggleDirectionAndReverse, threatModelRef, setEdges, setThreatModel],
+    [handleDataFlowLabelChange, handleDataFlowDirectionChange, handleToggleDirectionAndReverse, threatModelRef, setEdges, setThreatModel],
   );
 
   return {
