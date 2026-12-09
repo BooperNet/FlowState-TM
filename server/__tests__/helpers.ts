@@ -42,7 +42,7 @@ export interface TestApp {
   as: (user: string, opts: InjectOptions) => Promise<LightMyRequestResponse>;
 }
 
-export async function makeApp(fetchFn?: FetchFn): Promise<TestApp> {
+export async function makeApp(fetchFn?: FetchFn, rateLimitPerMinute?: number): Promise<TestApp> {
   const db = openDb(':memory:');
   const app = await buildApp({
     cfg: { webRoot: null, logLevel: 'silent' },
@@ -50,6 +50,7 @@ export async function makeApp(fetchFn?: FetchFn): Promise<TestApp> {
     secretKey: randomBytes(32),
     logger: false,
     fetchFn,
+    rateLimitPerMinute,
     authenticate: async (headers) => {
       const user = headers[USER_HEADER];
       return typeof user === 'string' ? { ok: true, email: user } : { ok: false, reason: 'no user' };

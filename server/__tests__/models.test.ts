@@ -127,6 +127,16 @@ describe('models API', () => {
     expect((await t.as(BOB, { method: 'POST', url: '/api/shares/nope/copy' })).statusCode).toBe(400);
   });
 
+  it('rate-limits per user, not globally', async () => {
+    const limited = await makeApp(undefined, 3);
+    for (let i = 0; i < 3; i++) expect((await limited.as(ALICE, { url: '/api/models' })).statusCode).toBe(200);
+    const blocked = await limited.as(ALICE, { url: '/api/models' });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json().error).toBe('rate_limited');
+    expect((await limited.as(BOB, { url: '/api/models' })).statusCode).toBe(200);
+    expect((await limited.app.inject({ url: '/healthz' })).statusCode).toBe(200);
+  });
+
   it('rejects malformed ids', async () => {
     expect((await t.as(ALICE, { url: '/api/models/..%2Fetc' })).statusCode).toBe(400);
   });

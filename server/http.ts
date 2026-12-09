@@ -57,6 +57,9 @@ export function sendError(reply: FastifyReply, err: unknown): FastifyReply {
     const [status, code] = map[err.status] ?? [502, 'github_error'];
     return reply.code(status).send({ error: code, message: err.message });
   }
+  if (typeof err === 'object' && err !== null && 'statusCode' in err && err.statusCode === 429) {
+    return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests, slow down' });
+  }
   if (typeof err === 'object' && err !== null && 'statusCode' in err && typeof err.statusCode === 'number' && err.statusCode < 500) {
     // Fastify's own client errors (bad JSON, body too large, wrong content type).
     const message = 'message' in err && typeof err.message === 'string' ? err.message : 'bad request';

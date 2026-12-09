@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
+import rateLimit from '@fastify/rate-limit';
 import type { Config } from './config.ts';
 import type { Authenticator } from './auth.ts';
 import type { Db } from './db.ts';
@@ -17,6 +18,8 @@ export interface AppDeps {
   authenticate: Authenticator;
   /** Injected in tests to stub GitHub. */
   fetchFn?: FetchFn;
+  /** Requests per user per minute (default 600: autosave is at most ~1/s). */
+  rateLimitPerMinute?: number;
   logger?: boolean;
 }
 
@@ -81,6 +84,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.setErrorHandler((err, _req, reply) => sendError(reply, err));
+
+  // Per-user limit, applied after authentication. Everything arrives from the
+  // Tunnel connector's address, so the verified identity is the only useful key.
+  await app.register(rateLimit, {
+    global: true,
+    hook: 'preHandler',
+    max: deps.rateLimitPerMinute ?? 600,
+    timeWindow: '1 minute',
+    keyGenerator: (req) => req.userEmail || req.ip,
+  });
 
   const models = new ModelStore(deps.db);
   const shares = new ShareStore(deps.db);
