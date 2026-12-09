@@ -8,36 +8,53 @@ on:
 permissions:
   contents: read
 
+# Code from a PR only runs in containers. Every job checks out the PR's exact
+# commit. See github.com/BooperNet/ci.
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Lint
-        run: npm run lint
-      - name: Test
-        run: npx vitest run
-      - name: Build
-        run: npm run build
-      - name: Audit
-        run: npm audit --audit-level=high
+  node:
+    uses: BooperNet/ci/.github/workflows/node.yml@02f421c679eed92840a5c4698c8dc1e1c9c82181
+    with:
+      image: docker.io/library/node:26-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
+      script: npm run typecheck && npm run lint && npx vitest run && npm run build
 
-  image:
-    runs-on: ubuntu-latest
+  # Builds the image and starts it the way the deployer's test does: no
+  # network, read-only, made-up Access settings. It must answer /healthz.
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Build container image
-        run: docker build -f Containerfile -t flowstate-tm:ci .
-      - name: Smoke test
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: podman build --pull=newer -t ci-image -f Containerfile .
+      - name: Runs as a non-root user
         run: |
-          docker run -d --name fs -e AUTH_MODE=dev -e HOST=127.0.0.1 --network host flowstate-tm:ci
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/healthz && break; sleep 1; done
-          curl -sf http://127.0.0.1:8080/ | grep -q '<div id="root">'
-          docker logs fs
+          user=$(podman image inspect ci-image --format '{{.Config.User}}')
+          [[ "$user" =~ ^[1-9][0-9]*(:[1-9][0-9]*)?$ ]]
+      - name: Starts and answers /healthz
+        run: |
+          podman run -d --name app --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges \
+            -e CF_ACCESS_TEAM_DOMAIN=test.invalid -e CF_ACCESS_AUD=made-up \
+            -e ALLOWED_EMAILS=nobody@test.invalid \
+            -e SECRET_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= ci-image
+          for _ in $(seq 1 30); do
+            podman exec app wget -qO- http://127.0.0.1:8080/healthz && exit 0
+            sleep 1
+          done
+          podman logs app
+          exit 1
+
+  # The only check the ruleset requires. GitHub counts a skipped job as passing,
+  # so this one always runs, and needs every other job to succeed.
+  result:
+    if: always()
+    needs: [node, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length > 0 and all(.[]; . == "success")' <<<"$RESULTS"
