@@ -311,6 +311,6 @@ export function regenerateAllRefs(yamlContent: string): string {
     
     return result;
   } catch (error) {
-    throw new Error(`Failed to regenerate refs: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    throw new Error(`Failed to regenerate refs: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error });
   }
 }

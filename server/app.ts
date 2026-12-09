@@ -20,11 +20,11 @@ export interface AppDeps {
   logger?: boolean;
 }
 
-// ajv compiles the threat model schema with `new Function`, hence 'unsafe-eval'.
-// Inline styles come from React Flow and component style props.
+// No 'unsafe-eval': the schema validator is precompiled. Inline styles come
+// from React Flow and component style props.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-eval'",
+  "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",

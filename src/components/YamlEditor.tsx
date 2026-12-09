@@ -1,5 +1,9 @@
 import React, { useState, useCallback, useRef, useImperativeHandle, forwardRef, useEffect } from 'react';
-import SyntaxHighlighter from 'react-syntax-highlighter';
+// The light build plus only YAML: the default export bundles every highlight.js language (~850 kB).
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/light';
+import yamlLanguage from 'react-syntax-highlighter/dist/esm/languages/hljs/yaml';
+
+SyntaxHighlighter.registerLanguage('yaml', yamlLanguage);
 import type { ThreatModel } from '../types/threatModel';
 import { parseYaml } from '../utils/yamlParser';
 import { regenerateAllRefs } from '../utils/refGenerators';

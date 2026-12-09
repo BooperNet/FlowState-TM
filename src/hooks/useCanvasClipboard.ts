@@ -197,7 +197,7 @@ export function useCanvasClipboard({
       return;
     }
 
-    let clipboardText = '';
+    let clipboardText: string;
 
     try {
       clipboardText = await navigator.clipboard.readText();

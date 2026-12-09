@@ -5,7 +5,6 @@
 
 import { useCallback } from 'react';
 import { toSvg } from 'html-to-image';
-import JSZip from 'jszip';
 import type { ThreatModel } from '../types/threatModel';
 import type { GitHubMetadata } from '@shared/github/types';
 import { generateConfluenceMarkup, copyConfluenceToClipboard } from '../utils/confluenceFormatter';
@@ -471,6 +470,7 @@ export function useDiagramExport(
     const folderName = modelName.replace(/\s+/g, '_').toLowerCase();
 
     try {
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const folder = zip.folder(folderName);
       if (!folder) {

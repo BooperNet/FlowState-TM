@@ -46,6 +46,7 @@ export function assertName(value: string, what: string): void {
 
 /** Repository-relative file path: no leading slash, no `.`/`..` segments. */
 export function assertPath(path: string): void {
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
   if (!path || path.length > 1024 || /[\0-\x1f]/.test(path)) throw new GitHubInputError('invalid path');
   const segments = path.split('/');
   if (segments.some((s) => s === '' || s === '.' || s === '..')) throw new GitHubInputError('invalid path');

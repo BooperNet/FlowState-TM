@@ -36,7 +36,7 @@ function setup(overrides: Partial<UseModelPersistenceOptions> = {}) {
       yamlContent: props.yamlContent,
       ...(props.enabled !== undefined ? { enabled: props.enabled } : {}),
     }),
-    { initialProps: { yamlContent: initial.content } },
+    { initialProps: { yamlContent: initial.content } as Props },
   );
   return { ...hook, onConflict, onRemoteUpdate };
 }

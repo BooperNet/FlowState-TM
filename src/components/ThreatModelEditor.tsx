@@ -10,7 +10,6 @@ import { ModalLayer } from './modals/ModalLayer';
 import type { ModalLayerHandle } from './modals/ModalLayer';
 import { ResizeDivider } from './layout/ResizeDivider';
 import { TabPanelHeader, TabPanelHeaderContent } from './layout/TabPanelHeader';
-import TutorialPanel from './tutorials/TutorialPanel';
 import './layout/TabPanel.css';
 import { useTabLayout } from '../hooks/useTabLayout';
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
@@ -21,6 +20,8 @@ import type { ModelDetail } from '@shared/api';
 import { useToast } from '../contexts/ToastContext';
 // Lazy load YamlEditor and its heavy dependencies (syntax-highlighter)
 const YamlEditor = lazy(() => import('./YamlEditor'));
+// Tutorials pull in the markdown pipeline; load it only when the tab is opened.
+const TutorialPanel = lazy(() => import('./tutorials/TutorialPanel'));
 import { CanvasPanel } from './canvas/CanvasPanel';
 import type { CanvasPanelHandle } from './canvas/CanvasPanel';
 import { Navbar } from './navbar/Navbar';
@@ -653,7 +654,9 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
 
                 {/* Tutorials view */}
                 {tab.view === 'tutorials' && (
-                  <TutorialPanel />
+                  <Suspense fallback={null}>
+                    <TutorialPanel />
+                  </Suspense>
                 )}
               </div>
 

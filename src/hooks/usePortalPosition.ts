@@ -65,9 +65,9 @@ export function usePortalPosition(
       const spaceRight = viewportWidth - rect.left - padding;
       const spaceLeft = rect.right - padding;
 
-      let horizontalAlign: 'left' | 'right' | 'center' = 'left';
-      let leftPos = rect.left;
-      let maxWidth = viewportWidth - padding * 2;
+      let horizontalAlign: 'left' | 'right' | 'center';
+      let leftPos: number;
+      let maxWidth: number;
 
       // Check if popout fits when aligned to trigger's left edge
       if (spaceRight >= estimatedWidth) {

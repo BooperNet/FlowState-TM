@@ -75,7 +75,7 @@ export function normalizeYamlWhitespace(yamlContent: string): string {
     
     // Detect line type
     type LineType = 'empty' | 'section' | 'item' | 'field' | 'comment' | 'pipe-indicator' | 'pipe-content' | 'top-level-field';
-    let currentLineType: LineType = 'field';
+    let currentLineType: LineType;
     const previousItemIndent = currentItemIndent; // Save before updating
     
     if (parsed.trimmed.startsWith('#')) {

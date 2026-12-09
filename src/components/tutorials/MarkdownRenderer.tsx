@@ -2,10 +2,16 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+// Only the languages the tutorials use; the full Prism build bundles hundreds.
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light';
+import yamlLanguage from 'react-syntax-highlighter/dist/esm/languages/prism/yaml';
+import bashLanguage from 'react-syntax-highlighter/dist/esm/languages/prism/bash';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { resolvePath } from '../../config';
 import './MarkdownRenderer.css';
+
+SyntaxHighlighter.registerLanguage('yaml', yamlLanguage);
+SyntaxHighlighter.registerLanguage('bash', bashLanguage);
 
 interface MarkdownRendererProps {
   content: string;
