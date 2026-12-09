@@ -50,14 +50,14 @@ FlowState requires a [Personal Access Token (PAT)](https://docs.github.com/en/au
 
 ### Entering Your Token in FlowState
 
-When prompted in FlowState:
+The first time you use a GitHub feature, FlowState asks for a token:
 
 1. Paste your PAT
-2. Choose whether to persist it:
-   - **Persist for session:** Token saved for the current browser session (cleared when you close the browser)
-   - **Don't persist:** Token not saved; you'll need to re-enter it for each action
+2. Click **Authenticate**
 
-> **Security:** Your PAT is never permanently stored. At most, it's kept for the current browser session only. This minimizes risks related to PAT theft via XSS attacks. FlowState communicates directly with GitHub's API from your browser—tokens are never sent to FlowState servers.
+FlowState checks the token with GitHub (including the permissions the action needs), then stores it for your account so you aren't asked again.
+
+> **Security:** The token is stored encrypted on the FlowState server and is never sent back to your browser. All GitHub requests are made by the server on your behalf, so a script running in the page can't read the token. Remove it any time under **Settings → GitHub Settings**.
 
 ## The `.threat-models` Folder Convention
 
@@ -181,7 +181,7 @@ Access GitHub settings from the navbar:
 
 Options:
 - **Change domain:** Switch between GitHub.com and GitHub Enterprise
-- **Manage PAT:** Update or clear your token
+- **Manage PAT:** See which GitHub account the stored token belongs to, add one, or remove it
 - **View connected repo:** See current repository details
 
 ## Using Standard Git Commands
@@ -190,7 +190,7 @@ You don't need the GitHub integration to version control threat models:
 
 ### Workflow
 
-1. **Save locally:** Use **Save to File** to save your threat model in a git-controlled folder
+1. **Export:** Use **Save → Download YAML** and put the file in a git-controlled folder
 2. **Commit with git:**
    ```bash
    # Add the file
@@ -292,6 +292,6 @@ Organize threat models logically:
 - **Cause:** File is not in `.threat-models/` folder
 - **Fix:** Move the file to `.threat-models/` in your repository
 
-### Lost connection
-- **Cause:** PAT was cleared from browser storage
-- **Fix:** Re-enter your PAT when prompted
+### "GitHub rejected the stored token"
+- **Cause:** The token expired or was revoked on GitHub
+- **Fix:** Open **Settings → GitHub Settings**, remove the token, and add a new one

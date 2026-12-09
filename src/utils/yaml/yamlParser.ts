@@ -2,22 +2,11 @@
 // YAML Parsing, Validation, and Legacy Normalization
 // ============================================================================
 
-import yaml from 'js-yaml';
-import Ajv from 'ajv';
+import * as yaml from 'js-yaml';
 import type { ThreatModel } from '../../types/threatModel';
-import threatModelSchema from '../../../threat_model.schema.json';
-
-// ============================================================================
-// Schema Validation Setup
-// ============================================================================
-
-// Configure Ajv for JSON schema validation
-// Note: Ajv requires runtime code generation which needs 'wasm-unsafe-eval' in CSP
-const ajv = new Ajv({ 
-  allErrors: true, 
-  strict: false
-});
-const validateThreatModel = ajv.compile(threatModelSchema);
+// Precompiled from threat_model.schema.json, so no runtime code generation
+// (and no CSP 'unsafe-eval') is needed. Regenerate with `npm run generate:validator`.
+import validateThreatModel from './threatModelValidator.generated.js';
 
 // ============================================================================
 // YAML Parsing Configuration
@@ -185,7 +174,7 @@ export function parseYaml(yamlContent: string): ThreatModel {
     return normalized as unknown as ThreatModel;
   } catch (error) {
     if (error instanceof yaml.YAMLException) {
-      throw new Error(`YAML parsing error: ${error.message}`);
+      throw new Error(`YAML parsing error: ${error.message}`, { cause: error });
     }
     throw error;
   }

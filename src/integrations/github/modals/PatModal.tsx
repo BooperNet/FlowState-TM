@@ -5,14 +5,14 @@ import {
   GitHubAction,
   ACTION_DESCRIPTIONS,
   ACTION_REQUIRED_SCOPES,
-} from '../types';
-import { GITHUB_DOMAINS } from '../githubDomains.config';
+} from '@shared/github/types';
+import { GITHUB_DOMAINS } from '@shared/github/domains';
 import './PatModal.css';
 
 interface PatModalProps {
   action: GitHubAction;
   domain: GitHubDomain;
-  onSubmit: (token: string, persistInSession: boolean) => void;
+  onSubmit: (token: string) => void;
   onCancel: () => void;
   onChangeDomain?: (domain: GitHubDomain) => void;
   isValidating?: boolean;
@@ -30,7 +30,6 @@ export const PatModal: React.FC<PatModalProps> = ({
 }) => {
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
-  const [persistInSession, setPersistInSession] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -40,7 +39,7 @@ export const PatModal: React.FC<PatModalProps> = ({
 
   const handleSubmit = () => {
     if (token.trim()) {
-      onSubmit(token.trim(), persistInSession);
+      onSubmit(token.trim());
     }
   };
 
@@ -129,23 +128,10 @@ export const PatModal: React.FC<PatModalProps> = ({
             </div>
           )}
           
-          {/* Persist toggle */}
-          <div className="form-group checkbox-group">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={persistInSession}
-                onChange={(e) => setPersistInSession(e.target.checked)}
-                disabled={isValidating}
-              />
-              <span>Remember token for this session</span>
-            </label>
-            <p className="field-hint">
-              Token will be stored in sessionStorage and deleted when you close
-              the browser tab. Without this option, you'll need to enter your
-              token for each action.
-            </p>
-          </div>
+          <p className="field-hint">
+            The token is checked with GitHub, then stored encrypted on the FlowState server for your
+            account. It is never kept in the browser. Remove it any time in GitHub Settings.
+          </p>
 
           {/* Required scopes info */}
           <div className="scopes-info">

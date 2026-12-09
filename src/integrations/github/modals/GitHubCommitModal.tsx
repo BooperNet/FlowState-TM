@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { GitBranch, AlertTriangle, X, XCircle, FileText, MessageSquare, Image, FileCode, FilePlusCorner } from 'lucide-react';
-import type { GitHubMetadata, GitHubDomain, CommitExtraFilesOptions } from '../types';
-import { GitHubApiClient } from '../githubApi';
-import { clearPatIfNotPersisted } from '../utils/patStorage';
+import type { GitHubMetadata, GitHubDomain, CommitExtraFilesOptions } from '@shared/github/types';
+import type { GitHubApiClient } from '../githubApi';
 import { RepositoryBranchSelector } from '../RepositoryBranchSelector';
 import './GitHubCommitModal.css';
 
@@ -289,8 +288,6 @@ export function GitHubCommitModal({
 
   const handleClose = () => {
     if (!isCommitting) {
-      // Clean up temporary PAT when modal is closed without committing
-      clearPatIfNotPersisted();
       setHasCheckedConflicts(false);
       onClose();
     }

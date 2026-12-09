@@ -142,7 +142,6 @@ export function appendYamlItem(
       
       // Check if we're leaving the section (new top-level key at same or lower indent)
       if (trimmed.length > 0 && !trimmed.startsWith('#') && indent <= sectionIndent && !trimmed.startsWith('-')) {
-        inSection = false;
         break;
       }
     }

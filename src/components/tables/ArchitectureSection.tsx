@@ -55,7 +55,7 @@ const ArchitectureSection = React.memo(forwardRef<ArchitectureSectionRef, Archit
   // Expose methods to parent via ref
   useImperativeHandle(ref, () => ({
     focusCell: (table: 'boundary' | 'dataflow', column: string, rowIndex: number = 0) => {
-      let items: any[] = [];
+      let items: any[];
       let cellKey = '';
       
       if (table === 'boundary') {

@@ -123,11 +123,10 @@ export function useTabLayout(containerRef?: React.RefObject<HTMLElement | null>)
   // Observe container width
   useEffect(() => {
     const updateWidth = () => {
-      if (containerRef?.current) {
-        setContainerWidth(containerRef.current.offsetWidth);
-      } else {
-        setContainerWidth(window.innerWidth);
-      }
+      // A zero width means the container isn't laid out (hidden, or not yet
+      // painted); collapsing the layout to one tab then would be wrong.
+      const width = containerRef?.current ? containerRef.current.offsetWidth : window.innerWidth;
+      if (width > 0) setContainerWidth(width);
     };
 
     updateWidth();

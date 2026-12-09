@@ -1,11 +1,17 @@
 import { useCallback, type RefObject } from 'react';
 import type { ThreatModel } from '../types/threatModel';
-import type { GitHubMetadata } from '../integrations/github/types';
+import type { GitHubMetadata } from '@shared/github/types';
 import type { YamlEditorRef } from '../components/YamlEditor';
 import { useDiagramExport, generateMarkdown } from './useDiagramExport';
-import { generateShareableUrl } from '../utils/urlEncoder';
+import { shareModel } from '../api/models';
+import { errorMessage } from '../api/http';
+
+const shareUrl = (token: string) => `${window.location.origin}${import.meta.env.BASE_URL}s/${token}`;
 
 interface UseExportActionsParams {
+  modelId: string;
+  /** Save pending edits first, so the shared snapshot matches the screen. */
+  flush: () => Promise<boolean>;
   threatModel: ThreatModel | null;
   yamlContent: string;
   isDarkMode: boolean;
@@ -15,6 +21,8 @@ interface UseExportActionsParams {
 }
 
 export function useExportActions({
+  modelId,
+  flush,
   threatModel,
   yamlContent,
   isDarkMode,
@@ -34,13 +42,20 @@ export function useExportActions({
   }, [yamlContent, handleDownloadFolder, yamlEditorRef]);
 
   const handleCopyToConfluenceClick = useCallback(async (): Promise<void> => {
-    const success = await handleCopyToConfluence();
+    // Include a share link so readers can open an editable copy; skip it if sharing fails.
+    let editUrl: string | undefined;
+    try {
+      if (await flush()) editUrl = shareUrl(await shareModel(modelId));
+    } catch {
+      editUrl = undefined;
+    }
+    const success = await handleCopyToConfluence(editUrl);
     if (success) {
       showToast('Confluence markup copied to clipboard! Paste into an empty Confluence page.', 'success');
     } else {
       showToast('Failed to copy to clipboard', 'error');
     }
-  }, [handleCopyToConfluence, showToast]);
+  }, [handleCopyToConfluence, flush, modelId, showToast]);
 
   const handleCopyDiagramToClipboardClick = useCallback(async (): Promise<void> => {
     const success = await handleCopyDiagramToClipboard();
@@ -85,36 +100,32 @@ export function useExportActions({
     }
   }, [threatModel, githubMetadata, showToast]);
 
-  const handleGenerateShareLink = useCallback(() => {
-    if (!threatModel) {
-      showToast('No threat model to share', 'error');
-      return;
-    }
-
+  const handleGenerateShareLink = useCallback(async () => {
     try {
-      const shareUrl = generateShareableUrl(threatModel, githubMetadata);
-      const urlLength = shareUrl.length;
-      
-      // Warn if URL is larger than safe thresholds
-      if (urlLength > 8000) {
-        showToast('Warning: Share link is very large and may have compatibility issues', 'warning');
-      } 
-      // Copy to clipboard
-      navigator.clipboard.writeText(shareUrl).then(() => {
-        if (urlLength <= 8000) {
-          showToast('Share link copied to clipboard!', 'success');
-        } else {
-          // Already showed warning above, just confirm copy
-          showToast('Share link copied (see warning)', 'success');
-        }
-      }).catch(() => {
-        showToast('Failed to copy share link to clipboard', 'error');
-      });
+      if (!(await flush())) {
+        showToast('Save your changes before sharing', 'error');
+        return;
+      }
+      const token = await shareModel(modelId);
+      const url = shareUrl(token);
+      await navigator.clipboard.writeText(url);
+      showToast('Share link copied. Anyone with access to FlowState who opens it gets their own copy.', 'success');
     } catch (error) {
-      console.error('Failed to generate share link:', error);
-      showToast('Failed to generate share link', 'error');
+      showToast(`Failed to create share link: ${errorMessage(error)}`, 'error');
     }
-  }, [threatModel, githubMetadata, showToast]);
+  }, [modelId, flush, showToast]);
+
+  /** Plain YAML download (the ZIP export also includes diagram and markdown). */
+  const handleDownloadYamlClick = useCallback(() => {
+    const content = yamlEditorRef.current?.getContent() || yamlContent;
+    if (!content) return;
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/yaml' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(threatModel?.name || 'threat_model').replace(/[^\w.-]+/g, '_')}.yaml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [yamlContent, threatModel?.name, yamlEditorRef]);
 
   return {
     captureDiagram,
@@ -124,5 +135,6 @@ export function useExportActions({
     handleCopyAsYamlClick,
     handleCopyAsMarkdownClick,
     handleGenerateShareLink,
+    handleDownloadYamlClick,
   };
 }

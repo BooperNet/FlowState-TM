@@ -494,8 +494,8 @@ components:
       };
 
       const result = modelToYaml(model);
-      // Arrays should be serialized in inline format [item1,item2]
-      expect(result).toContain('affected_components: [comp-1,comp-2]');
+      // Arrays should be serialized in inline format [item1, item2], matching the string-level updaters
+      expect(result).toContain('affected_components: [comp-1, comp-2]');
       expect(result).not.toMatch(/affected_components:\s*\n\s*- comp-1/);
     });
   });

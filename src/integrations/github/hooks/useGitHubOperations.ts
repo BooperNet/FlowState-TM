@@ -1,461 +1,223 @@
-import { useCallback, type RefObject } from 'react';
+/**
+ * Commit and sync for the open model. Both run on the server: the browser
+ * sends the YAML (plus any diagram/markdown attachments) and gets back the
+ * new GitHub link, or a sync report.
+ */
+import { useCallback, useState } from 'react';
 import { produce } from 'immer';
 import type { ThreatModel } from '../../../types/threatModel';
-import type {
-  GitHubMetadata,
-  GitHubDomain,
-  GitHubAction,
-  CommitExtraFilesOptions,
-  CommitFile,
-} from '../types';
+import type { GitHubAction, GitHubDomain, GitHubMetadata, CommitExtraFilesOptions, CommitFile } from '@shared/github/types';
+import type { SyncResult } from '@shared/api';
 import type { GitHubApiClient } from '../githubApi';
-import type { SyncResult } from './useGitHubIntegration';
-import type { SaveSource } from '../../../contexts/SaveStateContext';
+import { isGitHubAuthError } from '../githubApi';
+import type { ModelPersistence } from '../../../hooks/useModelPersistence';
 import { generateMarkdown } from '../../../hooks/useDiagramExport';
-import { parseYaml, updateYamlField } from '../../../utils/yamlParser';
-import {
-  saveAutoSaveDraft,
-  saveToBrowserStorage,
-} from '../../../utils/browserStorage';
+import { updateYamlField } from '../../../utils/yamlParser';
+import { commitToGitHub, syncWithGitHub } from '../../../api/models';
+import { ApiError, errorMessage } from '../../../api/http';
 
-interface YamlEditorRef {
-  getContent: () => string | undefined;
-}
+type ShowToast = (message: string, type: 'success' | 'error' | 'info' | 'warning') => void;
 
 export interface UseGitHubOperationsOptions {
+  modelId: string;
   yamlContent: string;
-  yamlEditorRef: RefObject<YamlEditorRef | null>;
   threatModel: ThreatModel | null;
   githubDomain: GitHubDomain;
   githubMetadata: GitHubMetadata | null;
   setGitHubMetadata: (metadata: GitHubMetadata | null) => void;
   setThreatModel: (model: ThreatModel | null) => void;
   setYamlContent: (content: string) => void;
-  getApiClient: () => GitHubApiClient | null;
+  loadFromContent: (content: string) => void;
   requirePat: (action: GitHubAction) => Promise<GitHubApiClient | null>;
-  cleanupPat: () => void;
-  syncWithRepository: (model: ThreatModel) => Promise<SyncResult>;
+  invalidateCredentials: () => void;
   closeSettingsModal: () => void;
   captureDiagram: (scale: number) => Promise<string | null | undefined>;
-  markSaved: (source?: SaveSource, timestamp?: number) => void;
-  showToast: (message: string, type: 'success' | 'error' | 'info') => void;
-  showCommitModal: boolean;
-  setShowCommitModal: (show: boolean) => void;
-  showSyncModal: boolean;
-  setShowSyncModal: (show: boolean) => void;
-  syncResult: SyncResult | null;
-  setSyncResult: (result: SyncResult | null) => void;
-  /** Unique draft key for this tab/session */
-  draftKey: string;
+  persistence: ModelPersistence;
+  showToast: ShowToast;
 }
 
-export interface UseGitHubOperationsReturn {
-  handleCommitModalClose: () => void;
-  handleCommit: (
-    owner: string,
-    repo: string,
-    branch: string,
-    path: string,
-    commitMessage: string,
-    sha?: string,
-    extraFiles?: CommitExtraFilesOptions,
-  ) => Promise<void>;
-  getCommitApiClient: () => Promise<GitHubApiClient | null>;
-  handleSyncWithGitHub: () => Promise<void>;
-  handleSyncModalConfirm: () => Promise<void>;
-  handleSyncModalCancel: () => void;
+/** Apply synced control statuses to both the model and the YAML text. */
+function applyControlSyncs(model: ThreatModel, yaml: string, syncs: SyncResult['controlsSynced']) {
+  let nextYaml = yaml;
+  const nextModel = produce(model, (draft) => {
+    for (const sync of syncs) {
+      const control = draft.controls?.find((c) => c.ref === sync.ref);
+      if (!control) continue;
+      if (sync.synced && sync.newStatus && sync.newStatus !== control.status) {
+        control.status = sync.newStatus;
+        nextYaml = updateYamlField(nextYaml, 'controls', sync.ref, 'status', sync.newStatus);
+      }
+      if (sync.issueMissing) {
+        delete control.status_link;
+        nextYaml = updateYamlField(nextYaml, 'controls', sync.ref, 'status_link', undefined);
+      }
+    }
+  });
+  return { model: nextModel, yaml: nextYaml };
 }
 
 export function useGitHubOperations({
+  modelId,
   yamlContent,
-  yamlEditorRef,
   threatModel,
   githubDomain,
   githubMetadata,
   setGitHubMetadata,
   setThreatModel,
   setYamlContent,
-  getApiClient,
+  loadFromContent,
   requirePat,
-  cleanupPat,
-  syncWithRepository,
+  invalidateCredentials,
   closeSettingsModal,
   captureDiagram,
-  markSaved,
+  persistence,
   showToast,
-  setShowCommitModal,
-  setShowSyncModal,
-  syncResult,
-  setSyncResult,
-  draftKey,
-}: UseGitHubOperationsOptions): UseGitHubOperationsReturn {
+}: UseGitHubOperationsOptions) {
+  const [showCommitModal, setShowCommitModal] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
 
-  const applyControlSyncResults = useCallback((controlSyncs: SyncResult['controlsSynced']) => {
-    if (!threatModel || !controlSyncs.length) return;
+  const reportError = useCallback(
+    (prefix: string, err: unknown) => {
+      if (isGitHubAuthError(err)) {
+        invalidateCredentials();
+        showToast(`${prefix}: GitHub rejected the stored token. Add a new one in GitHub settings.`, 'error');
+      } else {
+        showToast(`${prefix}: ${errorMessage(err)}`, 'error');
+      }
+    },
+    [invalidateCredentials, showToast],
+  );
 
-    // Update threat model with synced control statuses
-    const updatedModel = produce(threatModel, draft => {
-      if (!draft.controls) return;
+  const applySyncs = useCallback(
+    (syncs: SyncResult['controlsSynced']) => {
+      if (!threatModel || syncs.length === 0) return 0;
+      const next = applyControlSyncs(threatModel, yamlContent, syncs);
+      setThreatModel(next.model);
+      setYamlContent(next.yaml);
+      return syncs.filter((s) => s.synced).length;
+    },
+    [threatModel, yamlContent, setThreatModel, setYamlContent],
+  );
 
-      for (const syncResult of controlSyncs) {
-        const control = draft.controls.find(c => c.ref === syncResult.ref);
-        if (!control) continue;
+  const handleCommitToGitHub = useCallback(async () => {
+    if (await requirePat('commit')) setShowCommitModal(true);
+  }, [requirePat]);
 
-        if (syncResult.synced && syncResult.newStatus !== undefined) {
-          control.status = syncResult.newStatus;
-          
-          // If issue was not found (404), remove the status_link
-          if (syncResult.error?.includes('404')) {
-            delete control.status_link;
-          }
+  /** Called by the commit modal. Throws so the modal can show the error inline. */
+  const handleCommit = useCallback(
+    async (owner: string, repo: string, branch: string, path: string, message: string, sha?: string, extraFiles?: CommitExtraFilesOptions) => {
+      if (!(await persistence.flush())) throw new Error('Save the model before committing (it has unsaved or conflicting changes)');
+
+      const dir = path.slice(0, path.lastIndexOf('/') + 1);
+      const baseName = path.slice(path.lastIndexOf('/') + 1).replace(/\.ya?ml$/i, '');
+      const attachments: CommitFile[] = [];
+
+      let pngIncluded = false;
+      if (extraFiles?.includeDiagramImage) {
+        const dataUrl = await captureDiagram(3);
+        if (dataUrl) {
+          attachments.push({ path: `${dir}${baseName}.png`, content: dataUrl.split(',')[1], isBase64: true });
+          pngIncluded = true;
         }
       }
-    });
-
-    // Update the YAML content
-    let updatedYaml = yamlContent;
-    for (const syncResult of controlSyncs) {
-      if (syncResult.synced && syncResult.newStatus !== undefined) {
-        updatedYaml = updateYamlField(
-          updatedYaml,
-          'controls',
-          syncResult.ref,
-          'status',
-          syncResult.newStatus
-        );
-        
-        // Remove status_link if issue was not found
-        if (syncResult.error?.includes('404')) {
-          updatedYaml = updateYamlField(
-            updatedYaml,
-            'controls',
-            syncResult.ref,
-            'status_link',
-            undefined
-          );
-        }
+      if (extraFiles?.includeMarkdownFile && threatModel) {
+        // With a PNG, the markdown references it; otherwise it embeds a Mermaid diagram.
+        const title = threatModel.name || baseName;
+        let markdown = generateMarkdown(threatModel, title, { domain: githubDomain, owner, repository: repo, branch, path, sha: sha ?? '', loadedAt: Date.now() }, pngIncluded);
+        if (pngIncluded) markdown = markdown.replace(`${title.replace(/\s+/g, '_').toLowerCase()}_diagram.png`, `${baseName}.png`);
+        attachments.push({ path: `${dir}${baseName}.md`, content: markdown });
       }
-    }
 
-    setThreatModel(updatedModel);
-    setYamlContent(updatedYaml);
-  }, [threatModel, yamlContent, setThreatModel, setYamlContent]);
-
-  const handleCommitModalClose = useCallback(() => {
-    setShowCommitModal(false);
-  }, [setShowCommitModal]);
-
-  const handleCommit = useCallback(async (
-    owner: string,
-    repo: string,
-    branch: string,
-    path: string,
-    commitMessage: string,
-    sha?: string,
-    extraFiles?: CommitExtraFilesOptions
-  ): Promise<void> => {
-    const content = yamlEditorRef.current?.getContent() || yamlContent;
-    if (!content) {
-      throw new Error('No content to commit');
-    }
-
-    // Get API client
-    let client = getApiClient();
-    if (!client) {
-      client = await requirePat('commit');
-      if (!client) {
-        throw new Error('GitHub authentication required');
-      }
-    }
-
-    // Derive base name from the YAML path for consistent naming
-    // e.g., ".threat-models/my-model.yaml" → "my-model"
-    const pathDir = path.substring(0, path.lastIndexOf('/') + 1); // ".threat-models/"
-    const yamlFilename = path.substring(path.lastIndexOf('/') + 1); // "my-model.yaml"
-    const baseName = yamlFilename.replace(/\.(yaml|yml)$/i, ''); // "my-model"
-
-    if (extraFiles?.includeDiagramImage || extraFiles?.includeMarkdownFile) {
-      // Multi-file commit using Git Data API
-      const files: CommitFile[] = [];
-
-        // Always include the YAML file
-        files.push({
-          path,
-          content,
-        });
-
-        // Capture diagram if image is requested
-        let pngBase64: string | undefined;
-        if (extraFiles.includeDiagramImage) {
-          const diagramDataUrl = await captureDiagram(3); // 3x scale
-          if (diagramDataUrl) {
-            pngBase64 = diagramDataUrl.split(',')[1]; // Strip data:image/png;base64, prefix
-            files.push({
-              path: `${pathDir}${baseName}.png`,
-              content: pngBase64,
-              isBase64: true,
-            });
-          }
-        }
-
-        // Generate markdown if requested
-        if (extraFiles.includeMarkdownFile && threatModel) {
-          // If both image and markdown are selected, reference the PNG file.
-          // If only markdown is selected, embed a Mermaid diagram instead.
-          const includePngReference = extraFiles.includeDiagramImage && !!pngBase64;
-
-          // Build metadata for the markdown footer links
-          const metadataForMarkdown = {
-            domain: githubDomain,
-            owner,
-            repository: repo,
-            branch,
-            path,
-            sha: sha || '',
-            loadedAt: Date.now(),
-          };
-
-          let markdown = generateMarkdown(
-            threatModel,
-            threatModel.name || baseName,
-            metadataForMarkdown,
-            includePngReference
-          );
-
-          // If referencing PNG, update the image path to match actual filename
-          if (includePngReference) {
-            const defaultPngRef = `${(threatModel.name || baseName).replace(/\s+/g, '_').toLowerCase()}_diagram.png`;
-            const actualPngFilename = `${baseName}.png`;
-            markdown = markdown.replace(defaultPngRef, actualPngFilename);
-          }
-
-          files.push({
-            path: `${pathDir}${baseName}.md`,
-            content: markdown,
-          });
-        }
-
-        // Perform atomic multi-file commit
-        const result = await client.createMultiFileCommit(
+      try {
+        const content = yamlContent;
+        const res = await commitToGitHub(modelId, {
+          domain: githubDomain,
           owner,
           repo,
           branch,
-          commitMessage,
-          files
-        );
-
-        // After multi-file commit, get the new YAML file SHA for metadata
-        const newYamlSha = await client.getFileSha(owner, repo, path, branch);
-
-        // Create updated metadata
-        const updatedMetadata: GitHubMetadata = {
-          domain: githubDomain,
-          owner,
-          repository: repo,
-          branch,
           path,
-          sha: newYamlSha || result.commitSha,
-          loadedAt: Date.now(),
-        };
-
-        // Update the metadata state
-        setGitHubMetadata(updatedMetadata);
-
-        // Update metadata in browser storage if this model is saved
-        if (threatModel?.name) {
-          await saveToBrowserStorage(
-            threatModel.name,
-            content,
-            undefined,
-            updatedMetadata
-          );
-        }
-
-        // Update autosave draft with new metadata
-        const now = Date.now();
-        await saveAutoSaveDraft(
-          draftKey,
-          threatModel?.name || 'Untitled',
+          message,
+          sha,
           content,
-          updatedMetadata,
-          undefined,
-          now
-        );
-
-        const fileCount = files.length;
-        const ghSource: SaveSource = { type: 'github', metadata: updatedMetadata };
-        markSaved(ghSource, now);
-        showToast(`Successfully committed ${fileCount} file${fileCount > 1 ? 's' : ''} to ${owner}/${repo}`, 'success');
-    } else {
-      // Single-file commit (original behavior)
-      const response = await client.createOrUpdateFile(
-        owner,
-        repo,
-        path,
-        content,
-        commitMessage,
-        branch,
-        sha
-      );
-
-        // Create updated metadata with new SHA and timestamp
-        const updatedMetadata: GitHubMetadata = {
-          domain: githubDomain,
-          owner,
-          repository: repo,
-          branch,
-          path,
-          sha: response.content.sha,
-          loadedAt: Date.now(),
-        };
-
-        // Update the metadata state
-        setGitHubMetadata(updatedMetadata);
-
-        // Update metadata in browser storage if this model is saved
-        if (threatModel?.name) {
-          await saveToBrowserStorage(
-            threatModel.name,
-            content,
-            undefined,
-            updatedMetadata
-          );
+          baseVersion: persistence.getVersion(),
+          attachments,
+        });
+        persistence.markSynced({ version: res.model.version, updatedAt: res.model.updatedAt, content, github: res.model.github });
+        setGitHubMetadata(res.model.github);
+        showToast(`Committed ${res.fileCount} file${res.fileCount > 1 ? 's' : ''} to ${owner}/${repo}`, 'success');
+      } catch (err) {
+        if (isGitHubAuthError(err)) invalidateCredentials();
+        if (err instanceof ApiError && err.code === 'conflict') {
+          throw new Error('The model was changed in another tab. Reload it before committing.', { cause: err });
         }
-
-        // Update autosave draft with new metadata
-        const now = Date.now();
-        await saveAutoSaveDraft(
-          draftKey,
-          threatModel?.name || 'Untitled',
-          content,
-          updatedMetadata,
-          undefined,
-          now
-        );
-
-      showToast(`Successfully committed to ${owner}/${repo}`, 'success');
-      const ghSource: SaveSource = { type: 'github', metadata: updatedMetadata };
-      markSaved(ghSource, now);
-    }
-  }, [yamlContent, githubDomain, threatModel, getApiClient, requirePat, setGitHubMetadata, captureDiagram, markSaved, yamlEditorRef, showToast, draftKey]);
-
-  const getCommitApiClient = useCallback(() => requirePat('commit'), [requirePat]);
+        throw err;
+      }
+    },
+    [modelId, yamlContent, threatModel, githubDomain, captureDiagram, persistence, setGitHubMetadata, invalidateCredentials, showToast],
+  );
 
   const handleSyncWithGitHub = useCallback(async () => {
     if (!githubMetadata || !threatModel) {
-      showToast('No GitHub metadata available', 'error');
+      showToast('This model is not linked to a GitHub file', 'error');
       return;
     }
-
-    // Close the settings modal first so PAT modal can appear if needed
     closeSettingsModal();
-    
+    if (!(await requirePat('sync'))) return;
     try {
-      const result = await syncWithRepository(threatModel);
+      // Sync reads the saved model, so make sure it is current.
+      if (!(await persistence.flush())) throw new Error('the model has unsaved changes that could not be saved');
+      const result = await syncWithGitHub(modelId);
       setSyncResult(result);
-      
       if (result.fileConflict) {
-        // Show conflict modal
         setShowSyncModal(true);
-      } else {
-        // No file conflict, just apply control syncs
-        if (result.controlsSynced.length > 0) {
-          const syncedCount = result.controlsSynced.filter(c => c.synced).length;
-          const errorCount = result.controlsSynced.filter(c => c.error).length;
-          
-          // Apply control updates
-          applyControlSyncResults(result.controlsSynced);
-          
-          showToast(
-            `Sync complete: ${syncedCount} control(s) synced with GitHub issues` +
-            (errorCount > 0 ? `, ${errorCount} had errors` : '') +
-            `, no file conflicts`,
-            'success'
-          );
-        } else {
-          showToast('Sync complete: No changes needed', 'success');
-        }
-        
-        // Clean up PAT when no conflict (already done in syncWithRepository)
-        // But call it here too in case of any edge cases
-        cleanupPat();
-      }
-    } catch (error) {
-      console.error('Sync error:', error);
-      showToast(`Failed to sync: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-    }
-  }, [githubMetadata, threatModel, syncWithRepository, closeSettingsModal, showToast, applyControlSyncResults, setSyncResult, setShowSyncModal, cleanupPat]);
-
-  const handleSyncModalConfirm = useCallback(async () => {
-    // User wants to load the latest version from GitHub
-    setShowSyncModal(false);
-    
-    if (!githubMetadata) return;
-
-    try {
-      const client = getApiClient();
-      if (!client) {
-        showToast('GitHub authentication required', 'error');
         return;
       }
-
-      // Load the latest version
-      const { content, sha } = await client.getFileContent(
-        githubMetadata.owner,
-        githubMetadata.repository,
-        githubMetadata.path,
-        githubMetadata.branch
+      const synced = applySyncs(result.controlsSynced);
+      const errors = result.controlsSynced.filter((c) => c.error).length;
+      showToast(
+        result.controlsSynced.length === 0
+          ? 'Sync complete: no changes needed'
+          : `Sync complete: ${synced} control(s) synced with GitHub issues${errors ? `, ${errors} had errors` : ''}`,
+        'success',
       );
-
-      // Parse and load it
-      const parsed = parseYaml(content);
-      setThreatModel(parsed);
-      setYamlContent(content);
-
-      // Update metadata with current time and new SHA
-      const updatedMetadata = {
-        ...githubMetadata,
-        sha,
-        loadedAt: Date.now(),
-      };
-      setGitHubMetadata(updatedMetadata);
-
-      // Save to autosave
-      await saveAutoSaveDraft(draftKey, parsed.name || 'Untitled', content, updatedMetadata);
-
-      // Clean up PAT after successful load
-      cleanupPat();
-
-      showToast('Loaded latest version from GitHub', 'success');
-    } catch (error) {
-      console.error('Failed to load latest:', error);
-      showToast(`Failed to load latest version: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-      // Clean up PAT even on error
-      cleanupPat();
+    } catch (err) {
+      reportError('Failed to sync', err);
     }
-  }, [githubMetadata, getApiClient, setThreatModel, setYamlContent, setGitHubMetadata, cleanupPat, showToast, setShowSyncModal, draftKey]);
+  }, [githubMetadata, threatModel, modelId, closeSettingsModal, requirePat, persistence, applySyncs, reportError, showToast]);
 
+  /** The file changed on GitHub and the user chose to load it. */
+  const handleSyncModalConfirm = useCallback(async () => {
+    setShowSyncModal(false);
+    if (!githubMetadata) return;
+    try {
+      const client = await requirePat('load');
+      if (!client) return;
+      const { owner, repository, path, branch } = githubMetadata;
+      const { content, sha } = await client.getFileContent(owner, repository, path, branch);
+      loadFromContent(content);
+      setGitHubMetadata({ ...githubMetadata, sha, loadedAt: Date.now() });
+      showToast('Loaded latest version from GitHub', 'success');
+    } catch (err) {
+      reportError('Failed to load latest version', err);
+    }
+  }, [githubMetadata, requirePat, loadFromContent, setGitHubMetadata, reportError, showToast]);
+
+  /** Keep the local file, but still apply the control statuses. */
   const handleSyncModalCancel = useCallback(() => {
     setShowSyncModal(false);
-    
-    // Still apply control syncs even if user keeps current file version
-    if (syncResult && syncResult.controlsSynced.length > 0) {
-      const syncedCount = syncResult.controlsSynced.filter(c => c.synced).length;
-      
-      if (syncedCount > 0) {
-        applyControlSyncResults(syncResult.controlsSynced);
-        showToast(`Control statuses updated (${syncedCount} synced)`, 'success');
-      }
-    }
-
-    // Clean up PAT after user makes their choice
-    cleanupPat();
-  }, [syncResult, applyControlSyncResults, cleanupPat, setShowSyncModal, showToast]);
+    const synced = syncResult ? applySyncs(syncResult.controlsSynced) : 0;
+    if (synced > 0) showToast(`Control statuses updated (${synced} synced)`, 'success');
+  }, [syncResult, applySyncs, showToast]);
 
   return {
-    handleCommitModalClose,
+    showCommitModal,
+    showSyncModal,
+    syncResult,
+    handleCommitToGitHub,
+    handleCommitModalClose: useCallback(() => setShowCommitModal(false), []),
     handleCommit,
-    getCommitApiClient,
+    getCommitApiClient: useCallback(() => requirePat('commit'), [requirePat]),
     handleSyncWithGitHub,
     handleSyncModalConfirm,
     handleSyncModalCancel,

@@ -3,7 +3,7 @@
  */
 
 import type { ThreatModel, Direction } from '../types/threatModel';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 /**
  * Generic function to generate a unique ref for any entity type
@@ -311,6 +311,6 @@ export function regenerateAllRefs(yamlContent: string): string {
     
     return result;
   } catch (error) {
-    throw new Error(`Failed to regenerate refs: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    throw new Error(`Failed to regenerate refs: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error });
   }
 }

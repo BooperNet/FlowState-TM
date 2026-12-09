@@ -16,7 +16,7 @@ import type { ArchitectureSectionRef } from './ArchitectureSection';
 import SummarySection from './SummarySection';
 import { useTableNavigation } from '../../hooks/useTableNavigation';
 import type { ThreatModel, ComponentType, Direction } from '../../types/threatModel';
-import type { GitHubMetadata } from '../../integrations/github/types';
+import type { GitHubMetadata } from '@shared/github/types';
 
 export interface TablesPanelHandle {
   /** Toggle all sections collapsed/expanded (for keyboard shortcut) */

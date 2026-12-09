@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, ListTodo, Ellipsis, Check, X, Plus, Github, Lock, Activity, ShieldOff, SearchAlert } from 'lucide-react';
+import { ExternalLink, ListTodo, Ellipsis, Check, X, Plus, GitBranch, Lock, Activity, ShieldOff, SearchAlert } from 'lucide-react';
 import { ControlStatus, ThreatStatus, Control, Threat, ThreatModel } from '../../types/threatModel';
-import { GitHubMetadata } from '../../integrations/github/types';
+import { GitHubMetadata } from '@shared/github/types';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { usePortalPosition } from '../../hooks/usePortalPosition';
 import { generateGitHubIssueUrl } from '../../integrations/github/utils/githubIssueGenerator';
@@ -475,7 +475,7 @@ export default function EditableStatusPickerCell(
                   }}
                   title={`Create GitHub issue for this ${entityType}`}
                 >
-                  <Github size={16} />
+                  <GitBranch size={16} />
                   <span>Create GitHub Issue</span>
                 </button>
               </div>

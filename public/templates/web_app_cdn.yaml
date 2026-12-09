@@ -174,7 +174,7 @@ boundaries:
     y: -140
     width: 595
     height: 367
-    components: [web_server, application_server, authentication_service, database, cache]
+    components: [web_server, application_server, database, cache]
 
 # Threats - Represents potential security threats to the system
 threats:

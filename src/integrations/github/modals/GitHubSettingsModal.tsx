@@ -1,17 +1,10 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, ExternalLink, Trash2, AlertCircle, Save, Loader2, RefreshCw } from 'lucide-react';
-import {
-  GitHubDomain,
-  GitHubMetadata,
-} from '../types';
-import { GITHUB_DOMAINS } from '../githubDomains.config';
-import {
-  getPatConfig,
-  clearPat,
-  isPatPersisted,
-  storePat,
-} from '../utils/patStorage';
-import { GitHubApiClient } from '../githubApi';
+import type { GitHubMetadata } from '@shared/github/types';
+import type { GitHubCredentialInfo } from '@shared/api';
+import { GITHUB_DOMAINS, type GitHubDomain } from '@shared/github/domains';
+import { deleteCredential, listCredentials, storeCredential } from '../githubApi';
+import { errorMessage } from '../../../api/http';
 import './GitHubSettingsModal.css';
 
 interface GitHubSettingsModalProps {
@@ -19,6 +12,8 @@ interface GitHubSettingsModalProps {
   onDomainChange: (domain: GitHubDomain) => void;
   githubMetadata?: GitHubMetadata | null;
   onClose: () => void;
+  /** A token was added or removed on the server. */
+  onCredentialsChanged?: () => void;
   onSync?: () => void;
 }
 
@@ -28,22 +23,38 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
   githubMetadata,
   onSync,
   onClose,
+  onCredentialsChanged,
 }) => {
-  const [showPatInfo, setShowPatInfo] = useState(false);
+  const [credentials, setCredentials] = useState<GitHubCredentialInfo[] | null>(null);
   const [showAddPat, setShowAddPat] = useState(false);
   const [newPat, setNewPat] = useState('');
   const [showNewPat, setShowNewPat] = useState(false);
-  const [persistPat, setPersistPat] = useState(true);
   const [patError, setPatError] = useState<string | null>(null);
   const [isValidating, setIsValidating] = useState(false);
-  const [patConfig, setPatConfig] = useState(() => getPatConfig());
-  const [patPersisted, setPatPersisted] = useState(() => isPatPersisted());
 
-  const handleClearPat = () => {
-    clearPat();
-    setShowPatInfo(false);
-    setPatConfig(null);
-    setPatPersisted(false);
+  const refresh = useCallback(async () => {
+    try {
+      setCredentials(await listCredentials());
+    } catch (err) {
+      setPatError(errorMessage(err, 'Could not load stored tokens'));
+      setCredentials([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const credential = credentials?.find((c) => c.domain === domain) ?? null;
+
+  const handleClearPat = async () => {
+    try {
+      await deleteCredential(domain);
+      onCredentialsChanged?.();
+      await refresh();
+    } catch (err) {
+      setPatError(errorMessage(err, 'Failed to remove token'));
+    }
   };
 
   const handleSavePat = async () => {
@@ -51,34 +62,17 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
       setPatError('Please enter a token');
       return;
     }
-
     setPatError(null);
     setIsValidating(true);
-
     try {
-      // Validate the token by making a test API call
-      const client = new GitHubApiClient(newPat.trim(), domain);
-      const isValid = await client.validateToken();
-
-      if (!isValid) {
-        setPatError('Invalid token or insufficient permissions');
-        setIsValidating(false);
-        return;
-      }
-
-      // Store the PAT
-      storePat(newPat.trim(), domain, persistPat);
-      
-      // Update state to reflect the new PAT
-      setPatConfig(getPatConfig());
-      setPatPersisted(persistPat);
-      
-      // Reset form
+      await storeCredential(domain, { token: newPat.trim(), action: 'load' });
+      onCredentialsChanged?.();
+      await refresh();
       setNewPat('');
       setShowAddPat(false);
-      setIsValidating(false);
-    } catch (error) {
-      setPatError(error instanceof Error ? error.message : 'Failed to validate token');
+    } catch (err) {
+      setPatError(errorMessage(err, 'Invalid token or insufficient permissions'));
+    } finally {
       setIsValidating(false);
     }
   };
@@ -88,7 +82,6 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
     setNewPat('');
     setPatError(null);
     setShowNewPat(false);
-    setPersistPat(true);
   };
 
   const patGuideUrl =
@@ -131,130 +124,94 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
         {/* PAT Section */}
         <div className="settings-section">
           <h3>Personal Access Token</h3>
-          {patConfig && patPersisted ? (
+          {credentials === null ? (
+            <div className="pat-status">
+              <Loader2 size={16} className="spinner" />
+            </div>
+          ) : credential ? (
             <div className="pat-status">
               <div className="pat-status-info">
                 <span className="pat-status-badge pat-stored">
-                  Token stored for {patConfig.domain}
+                  Token stored for {credential.domain} (@{credential.login})
                 </span>
-                <button
-                  className="toggle-visibility-btn"
-                  onClick={() => setShowPatInfo(!showPatInfo)}
-                >
-                  {showPatInfo ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
               </div>
-              {showPatInfo && (
-                <div className="pat-details">
-                  <p>
-                    <strong>Domain:</strong> {patConfig.domain}
-                  </p>
-                  <p>
-                    <strong>Stored at:</strong>{' '}
-                    {new Date(patConfig.storedAt).toLocaleString()}
-                  </p>
-                  <p>
-                    <strong>Token:</strong> {patConfig.token.substring(0, 8)}...
-                  </p>
+              <p className="pat-hint">
+                Added {new Date(credential.createdAt).toLocaleString()}. Stored encrypted on the server and never
+                sent back to the browser.
+              </p>
+              <button className="button button-danger clear-pat-btn" onClick={handleClearPat}>
+                <Trash2 size={16} />
+                Remove stored token
+              </button>
+            </div>
+          ) : !showAddPat ? (
+            <div className="pat-status">
+              <span className="pat-status-badge pat-not-stored">No token stored</span>
+              <p className="pat-hint">You'll be prompted for a token the first time you use GitHub.</p>
+              {patError && (
+                <div className="pat-error">
+                  <AlertCircle size={14} />
+                  <span>{patError}</span>
                 </div>
               )}
-              <button
-                className="button button-danger clear-pat-btn"
-                onClick={handleClearPat}
-              >
-                <Trash2 size={16} />
-                Clear stored token
+              <button className="button button-secondary" onClick={() => setShowAddPat(true)}>
+                Add Token
               </button>
             </div>
           ) : (
-            <>
-              {!showAddPat ? (
-                <div className="pat-status">
-                  <span className="pat-status-badge pat-not-stored">
-                    No token stored
-                  </span>
-                  <p className="pat-hint">
-                    You'll be prompted to enter a PAT when performing GitHub actions.
-                  </p>
+            <div className="pat-input-form">
+              <div className="pat-input-group">
+                <label htmlFor="pat-input" className="pat-input-label">
+                  Enter Personal Access Token for {domain}
+                </label>
+                <div className="pat-input-wrapper">
+                  <input
+                    id="pat-input"
+                    type={showNewPat ? 'text' : 'password'}
+                    className="pat-input"
+                    value={newPat}
+                    onChange={(e) => setNewPat(e.target.value)}
+                    placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                    disabled={isValidating}
+                    autoComplete="off"
+                  />
                   <button
-                    className="button button-secondary"
-                    onClick={() => setShowAddPat(true)}
+                    className="toggle-visibility-btn pat-input-toggle"
+                    onClick={() => setShowNewPat(!showNewPat)}
+                    type="button"
+                    aria-label={showNewPat ? 'Hide token' : 'Show token'}
                   >
-                    Add Token
+                    {showNewPat ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-              ) : (
-                <div className="pat-input-form">
-                  <div className="pat-input-group">
-                    <label htmlFor="pat-input" className="pat-input-label">
-                      Enter Personal Access Token for {domain}
-                    </label>
-                    <div className="pat-input-wrapper">
-                      <input
-                        id="pat-input"
-                        type={showNewPat ? 'text' : 'password'}
-                        className="pat-input"
-                        value={newPat}
-                        onChange={(e) => setNewPat(e.target.value)}
-                        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                        disabled={isValidating}
-                      />
-                      <button
-                        className="toggle-visibility-btn pat-input-toggle"
-                        onClick={() => setShowNewPat(!showNewPat)}
-                        type="button"
-                      >
-                        {showNewPat ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-                  
-                  <label className="pat-persist-option">
-                    <input
-                      type="checkbox"
-                      checked={persistPat}
-                      onChange={(e) => setPersistPat(e.target.checked)}
-                      disabled={isValidating}
-                    />
-                    <span>Keep token for this session</span>
-                  </label>
+              </div>
 
-                  {patError && (
-                    <div className="pat-error">
-                      <AlertCircle size={14} />
-                      <span>{patError}</span>
-                    </div>
-                  )}
-
-                  <div className="pat-input-actions">
-                    <button
-                      className="button button-primary"
-                      onClick={handleSavePat}
-                      disabled={isValidating || !newPat.trim()}
-                    >
-                      {isValidating ? (
-                        <>
-                          <Loader2 size={16} className="spinner" />
-                          Validating...
-                        </>
-                      ) : (
-                        <>
-                          <Save size={16} />
-                          Save Token
-                        </>
-                      )}
-                    </button>
-                    <button
-                      className="button button-secondary"
-                      onClick={handleCancelAddPat}
-                      disabled={isValidating}
-                    >
-                      Cancel
-                    </button>
-                  </div>
+              {patError && (
+                <div className="pat-error">
+                  <AlertCircle size={14} />
+                  <span>{patError}</span>
                 </div>
               )}
-            </>
+
+              <div className="pat-input-actions">
+                <button className="button button-primary" onClick={handleSavePat} disabled={isValidating || !newPat.trim()}>
+                  {isValidating ? (
+                    <>
+                      <Loader2 size={16} className="spinner" />
+                      Validating...
+                    </>
+                  ) : (
+                    <>
+                      <Save size={16} />
+                      Save Token
+                    </>
+                  )}
+                </button>
+                <button className="button button-secondary" onClick={handleCancelAddPat} disabled={isValidating}>
+                  Cancel
+                </button>
+              </div>
+            </div>
           )}
           <a
             href={patGuideUrl}

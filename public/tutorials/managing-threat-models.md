@@ -1,177 +1,75 @@
 # Loading & Saving Threat Models
 
-Learn how to load and save threat models using FlowState TM's different save sources.
-
-> **Note:** FlowState TM has no central database. Everything processed within the application itself happens locally in your browser.
+Learn where FlowState TM keeps your threat models and how to open, copy, share, and export them.
 
 ## What You'll Learn
 
-- Understanding the two local save sources (Browser, File)
-- How to load and save threat models with each source
-- How auto-save and the auto-save draft work
-- When to use each method
-- Working with the save indicator
+- How saving works (you don't have to do anything)
+- Opening, creating, and importing models
+- What happens when the same model is edited in two places
+- Sharing a model and exporting it as files
 
-## Understanding Save Sources
+## Your Models Are Saved Automatically
 
-FlowState TM uses a **save source** system. Each threat model can be associated with one of these save sources:
+Every threat model lives on the FlowState server, under your account. As you edit, changes are saved about a second after you stop typing. There is no separate "save to" step and no draft to recover.
 
-### 🗄️ Browser Storage (IndexedDB)
+The indicator in the middle of the navbar shows where you stand:
 
-- Stored locally in your browser using IndexedDB
-- Persists across browser sessions
-- Can store multiple named threat models
-- Survives browser restarts but NOT if you clear browser data
+| Indicator | Meaning |
+|-----------|---------|
+| **Saved 14:02** | Everything is on the server |
+| **Unsaved changes ●** | An edit is waiting to be saved (it will be, within a second or so) |
+| **Saving…** | A save is in progress |
+| **Save failed ●** | The server could not be reached; your next edit retries. Hover for the reason. |
+| **Changed elsewhere ●** | Someone saved a newer version; see below |
 
-### 💾 Local File
+Press **⌘S** (Mac) or **Ctrl+S** (Windows/Linux) to save immediately instead of waiting.
 
-- Saves to your computer's file system using the File System Access API
-- Direct read/write to your .yaml files
-- Keeps file handle for seamless saving
-- Supports drag-and-drop file loading
+If you close the tab while a save is pending, your browser asks you to confirm first.
 
-### 🔗 GitHub
+## Opening and Creating Models
 
-- Commits directly to your GitHub repository
-- Full version control and collaboration
-- See the [GitHub Integration](github-integration.md) tutorial for details
+Use the **New** (+) menu in the navbar:
 
-## The Auto-Save Draft
+- **New Threat Model**: start from an empty model
+- **Load from Template**: start from one of the built-in examples
+- **Import YAML File...**: create a model from a `.yaml`/`.yml` file on your computer (you can also drag a file anywhere onto the window)
+- **Open Saved Model...**: list all your models, newest first. From the list you can rename, duplicate, or delete a model.
+- **Load from GitHub**: see [GitHub Integration](github-integration.md)
 
-FlowState TM maintains a **single ephemeral draft** in IndexedDB that acts as a crash-recovery safety net:
+Each model has its own address (`/m/...`), so you can bookmark it or keep several open in different tabs. Opening FlowState without an address takes you to the model you edited most recently.
 
-- Automatically saves every 2 seconds as you type
-- Stores the last state of your work regardless of save source
-- Prompts you to recover if the app crashes or browser closes unexpectedly
-- Persists even when you haven't chosen a save source yet
+## Editing in Two Places at Once
 
-> **Key concept:** The draft is for crash recovery. To actually save your work to Browser Storage, File, or GitHub, you need to use the Save button.
+FlowState keeps track of which version each tab is editing.
 
-## Save Button & Keyboard Shortcut
+- If you switch to a tab whose model was changed elsewhere and you have **no unsaved edits**, it quietly loads the newer version.
+- If you **do** have unsaved edits, FlowState asks what to do:
+  - **Keep mine**: overwrite the newer version with yours
+  - **Load newer version**: discard your edits in this tab
+  - **Save mine as a copy**: keep both, as separate models
 
-Press **⌘S** (Mac) or **Ctrl+S** (Windows/Linux) to quickly save, or click the **Save** button (💾 icon) in the navbar.
+Nothing is overwritten without you choosing it.
 
-### What "Save" Does
+## Copies
 
-The behavior depends on your active save source:
+**Save** (💾) → **Save as Copy...** creates a new model with a name you choose and opens it. The original stays as it was.
 
-| Save Source | What Happens |
-|-------------|--------------|
-| **Browser** | Updates the browser storage entry in-place |
-| **File** | Writes to your local .yaml file |
-| **GitHub** | Opens the commit modal |
-| **None** | Shows the file save picker to create a new local file |
+## Sharing
 
-The save indicator in the navbar center shows:
-- Your current save source (📁 Browser, 💾 File, or 🔗 GitHub)
-- "Saved" or "Saving..." status
-- Timestamp of last save
-- A blue dot (●) when you have unsaved changes
+**Copy** → **Copy Shareable Link** copies a link to a snapshot of the model as it is right now. Anyone who can sign in to FlowState and opens the link gets **their own copy**; later edits on either side don't affect the other.
 
-## Browser Storage (IndexedDB)
+The **Copy as Confluence Markup** export includes such a link too, so readers can open an editable copy.
 
-Browser storage lets you save multiple named threat models locally in your browser.
+## Exporting Files
 
-### Loading from Browser Storage
+From the **Save** (💾) menu:
 
-1. Click **New** (+) → **Load from Browser Storage**
-2. Browse your saved models in the list
-3. Click on a model to load it
+- **Download YAML**: the model as a `.yaml` file
+- **Download ZIP Folder**: the YAML, a PNG of the data flow diagram, and a Markdown report
 
-The file browser shows all models with their names and last modified timestamps. You can also rename, duplicate, or delete models from this interface.
+The **Copy** menu also copies the diagram image, YAML, or Markdown to your clipboard.
 
-### Saving to Browser Storage
+## Version Control
 
-**First time:**
-1. Click **Save** (💾 dropdown) → **Save to Browser Storage**
-2. Your model is saved with its current name
-
-**Subsequent saves:**
-- Press **⌘S** (Mac) or **Ctrl+S** (Windows/Linux)
-- Or click **Save** → **Save**
-- The existing browser entry is updated in-place
-
-This creates or updates an entry in your browser's IndexedDB. You'll see a 🗄️ Database icon in the navbar showing the model name.
-
-### Auto-Save to Browser
-
-Enable **auto-save to browser** in settings (⚙️ icon):
-- Changes are automatically written to browser storage every 2 seconds
-- The navbar shows "Saved" instead of a timestamp
-- No manual saves needed!
-
-### Save to New Browser Entry
-
-To create a copy with a different name:
-1. Click **Save** → **Save to New Browser Storage...**
-2. Enter a new name (e.g., "Payment API (copy)")
-3. A new browser entry is created
-
-## Local Files
-
-Save threat models directly to your computer's file system.
-
-### Loading Local Files
-
-**Method 1: Drag and drop**
-- Drag a `.yaml` file directly into the FlowState window
-
-**Method 2: File picker**
-1. Click **New** (+) → **Load from Local**
-2. Browse and select your `.yaml` file
-3. Click **Open**
-
-FlowState stores the **file handle**, allowing direct writes back to the same file.
-
-### Saving to Local Files
-
-**First time:**
-1. Click **Save** → **Save to File...**
-2. Choose a location and filename (e.g., `payment-api.yaml`)
-3. Click **Save**
-
-**Subsequent saves:**
-- Press **⌘S** or **Ctrl+S**
-- Or click **Save** → **Save**
-- FlowState writes directly to your file
-
-You'll see a 💾 icon with the filename in the navbar.
-
-### Save to New File
-
-If you want to save to a different file:
-
-1. Click **Save** → **Save to New File...**
-2. Choose a new location/filename
-3. The file handle updates to the new file
-
-### Auto-Save to Local Files
-
-Enable **auto-save to local files** in settings (⚙️ icon):
-- Changes automatically write to your .yaml file every 2 seconds
-- Requires the browser to retain file permissions (works best in Chrome/Edge)
-- If permission is lost, you'll be prompted to grant it again
-
-> **Note:** The File System Access API is supported in Chrome, Edge, and other Chromium browsers. Firefox and Safari have limited support.
-
-## GitHub Integration
-
-For version control and team collaboration, FlowState offers GitHub integration. See the dedicated [GitHub Integration](github-integration.md) tutorial for:
-
-- Setting up Personal Access Tokens
-- Understanding the `.threat-models` folder convention  
-- Committing and loading from GitHub
-- Using extra files (diagrams and markdown)
-- Alternative workflows with standard git commands
-
-## Download ZIP Folder
-
-For complete documentation export:
-
-1. Click **Save** → **Download ZIP Folder**
-2. FlowState creates a `.zip` containing:
-   - `threat_model.yaml` - The threat model file
-   - `diagram.png` - Data flow diagram image
-   - `README.md` - Markdown documentation with tables and diagram
-
-Perfect for sharing with stakeholders or archiving.
+To keep threat models next to your code with full history and review, link them to a GitHub repository. See the [GitHub Integration](github-integration.md) tutorial.
