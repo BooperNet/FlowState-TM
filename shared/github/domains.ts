@@ -118,3 +118,8 @@ export function parseIssueUrl(
   if (!isValidDomain(domain)) return null;
   return { domain, owner: match[2], repo: match[3], number: parseInt(match[4], 10) };
 }
+
+/** Web URL of a pull request on a configured domain. */
+export function pullRequestUrl(domain: GitHubDomain, owner: string, repo: string, number: number): string {
+  return `https://${domain}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pull/${number}`;
+}

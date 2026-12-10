@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { GitBranch, AlertTriangle, X, XCircle, FileText, MessageSquare, Image, FileCode, FilePlusCorner } from 'lucide-react';
+import { GitBranch, GitPullRequest, AlertTriangle, X, XCircle, FileText, MessageSquare, Image, FileCode, FilePlusCorner, ExternalLink, CheckCircle2 } from 'lucide-react';
 import type { GitHubMetadata, GitHubDomain, CommitExtraFilesOptions } from '@shared/github/types';
+import type { CommitHandler } from '../hooks/useGitHubOperations';
 import type { GitHubApiClient } from '../githubApi';
+import { pullRequestUrl } from '@shared/github/domains';
 import { RepositoryBranchSelector } from '../RepositoryBranchSelector';
 import './GitHubCommitModal.css';
 
@@ -12,7 +14,7 @@ export interface GitHubCommitModalProps {
   domain: GitHubDomain;
   getApiClient: () => Promise<GitHubApiClient | null>;
   onClose: () => void;
-  onCommit: (owner: string, repo: string, branch: string, path: string, commitMessage: string, sha?: string, extraFiles?: CommitExtraFilesOptions) => Promise<void>;
+  onCommit: CommitHandler;
 }
 
 export function GitHubCommitModal({
@@ -49,6 +51,12 @@ export function GitHubCommitModal({
   const [error, setError] = useState<string | null>(null);
   const [hasCheckedConflicts, setHasCheckedConflicts] = useState(false);
 
+  // Pull request mode: commit to a new branch made from `branch`, then open a PR into it.
+  const [openPullRequest, setOpenPullRequest] = useState(false);
+  const [prBranch, setPrBranch] = useState('');
+  const [prDraft, setPrDraft] = useState(false);
+  const [createdPr, setCreatedPr] = useState<{ number: number; url: string } | null>(null);
+
   // Initialize fields from metadata or defaults
   useEffect(() => {
     if (isOpen) {
@@ -59,6 +67,10 @@ export function GitHubCommitModal({
       setFileExistsAtNewLocation(false);
       setNewLocationSha(undefined);
       setError(null);
+      setOpenPullRequest(false);
+      setPrBranch('');
+      setPrDraft(false);
+      setCreatedPr(null);
       
       if (metadata) {
         setOwner(metadata.owner);
@@ -106,6 +118,11 @@ export function GitHubCommitModal({
       }
     }
   }, [isOpen, metadata, threatModelName, commitSummary]);
+
+  const handleTogglePullRequest = (on: boolean) => {
+    setOpenPullRequest(on);
+    if (on && !prBranch) setPrBranch(defaultPrBranch(filename));
+  };
 
   // Enter edit mode
   const handleEnterEditMode = () => {
@@ -240,6 +257,18 @@ export function GitHubCommitModal({
       return;
     }
 
+    const newBranch = prBranch.trim();
+    if (openPullRequest) {
+      if (!BRANCH_RE.test(newBranch) || newBranch.includes('..') || newBranch.endsWith('/') || newBranch.endsWith('.lock')) {
+        setError('Enter a valid name for the new branch (letters, digits, - _ . /)');
+        return;
+      }
+      if (newBranch === branch) {
+        setError('The new branch must differ from the base branch');
+        return;
+      }
+    }
+
     setIsCommitting(true);
     setError(null);
 
@@ -277,8 +306,23 @@ export function GitHubCommitModal({
           ? { includeDiagramImage, includeMarkdownFile }
           : undefined;
       
-      await onCommit(owner, repository, branch, path, fullMessage, sha, extraFiles);
-      onClose();
+      const outcome = await onCommit(
+        owner,
+        repository,
+        branch,
+        path,
+        fullMessage,
+        sha,
+        extraFiles,
+        openPullRequest
+          ? { branch: newBranch, title: commitSummary.trim(), body: commitDescription.trim(), draft: prDraft }
+          : undefined,
+      );
+      if (outcome.pullRequest) {
+        setCreatedPr(outcome.pullRequest);
+      } else {
+        onClose();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to commit changes');
     } finally {
@@ -321,6 +365,28 @@ export function GitHubCommitModal({
           </button>
         </div>
 
+        {createdPr ? (
+          <>
+            <div className="github-commit-modal-body">
+              <div className="commit-pr-created">
+                <CheckCircle2 size={32} />
+                <p className="commit-pr-created-title">Pull request #{createdPr.number} opened</p>
+                <p>
+                  {owner}/{repository}: <code>{prBranch.trim()}</code> into <code>{branch}</code>. Later commits from
+                  this model go to <code>{prBranch.trim()}</code> and update the pull request.
+                </p>
+                <a href={createdPr.url} target="_blank" rel="noopener noreferrer">
+                  View pull request on GitHub <ExternalLink size={14} />
+                </a>
+              </div>
+            </div>
+            <div className="github-commit-modal-footer">
+              <button type="button" className="commit-button" onClick={handleClose}>
+                Done
+              </button>
+            </div>
+          </>
+        ) : (
         <form onSubmit={handleSubmit}>
           <div className="github-commit-modal-body">
             {/* Destination info - static display or editable */}
@@ -353,8 +419,21 @@ export function GitHubCommitModal({
                   color: 'var(--text-primary)'
                 }}>
                   <div><strong>Repository:</strong> {owner}/{repository}</div>
-                  <div style={{ marginTop: '0.25rem' }}><strong>Branch:</strong> {branch}</div>
+                  <div style={{ marginTop: '0.25rem' }}><strong>{openPullRequest ? 'Base branch' : 'Branch'}:</strong> {branch}</div>
                   <div style={{ marginTop: '0.25rem' }}><strong>Path:</strong> /.threat-models/{filename}.yaml</div>
+                  {metadata?.pullRequest && !openPullRequest && (
+                    <div style={{ marginTop: '0.25rem' }}>
+                      <strong>Pull request:</strong>{' '}
+                      <a
+                        href={pullRequestUrl(metadata.domain, metadata.owner, metadata.repository, metadata.pullRequest)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        #{metadata.pullRequest}
+                      </a>{' '}
+                      (committing here updates it)
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -429,6 +508,54 @@ export function GitHubCommitModal({
                 </div>
               </div>
             )}
+
+            {/* Pull request option */}
+            <div className="commit-extra-files">
+              <label className="commit-form-label"><GitPullRequest size={14} /> Pull Request</label>
+              <div className="commit-extra-files-options">
+                <label className="commit-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={openPullRequest}
+                    onChange={(e) => handleTogglePullRequest(e.target.checked)}
+                    disabled={isCommitting}
+                  />
+                  <GitPullRequest size={14} />
+                  <span>Commit to a new branch and open a pull request{branch ? ` into ${branch}` : ''}</span>
+                </label>
+                {openPullRequest && (
+                  <>
+                    <div className="github-selector-group">
+                      <label htmlFor="pr-branch-input">
+                        <GitBranch size={14} />
+                        New branch *
+                      </label>
+                      <input
+                        type="text"
+                        id="pr-branch-input"
+                        value={prBranch}
+                        onChange={(e) => setPrBranch(e.target.value)}
+                        disabled={isCommitting}
+                        required
+                        maxLength={200}
+                      />
+                    </div>
+                    <label className="commit-checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={prDraft}
+                        onChange={(e) => setPrDraft(e.target.checked)}
+                        disabled={isCommitting}
+                      />
+                      <span>Open as a draft</span>
+                    </label>
+                    <p className="commit-extra-files-hint">
+                      The commit summary and description become the pull request's title and description.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
 
             {/* Extra files options */}
             <div className="commit-extra-files">
@@ -522,12 +649,17 @@ export function GitHubCommitModal({
             <button
               type="submit"
               className="commit-button"
-              disabled={isCommitting || !commitSummary.trim() || !owner || !repository || !branch || !filename.trim()}
+              disabled={isCommitting || !commitSummary.trim() || !owner || !repository || !branch || !filename.trim() || (openPullRequest && !prBranch.trim())}
             >
               {isCommitting ? (
                 <>
                   <span className="commit-loading-spinner" />
-                  Committing...
+                  {openPullRequest ? 'Opening pull request...' : 'Committing...'}
+                </>
+              ) : openPullRequest ? (
+                <>
+                  <GitPullRequest size={16} />
+                  Commit & Open Pull Request
                 </>
               ) : (
                 <>
@@ -538,7 +670,25 @@ export function GitHubCommitModal({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );
+}
+
+/** Characters GitHub allows in a branch name, roughly (the server checks properly). */
+const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+
+/** e.g. threat-model/payments-api-20261210 */
+function defaultPrBranch(filename: string): string {
+  const slug = filename
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9/_-]+/g, '-')
+    .replace(/[/]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'update';
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `threat-model/${slug}-${stamp}`;
 }

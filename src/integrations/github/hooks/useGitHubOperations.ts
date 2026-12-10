@@ -7,7 +7,7 @@ import { useCallback, useState } from 'react';
 import { produce } from 'immer';
 import type { ThreatModel } from '../../../types/threatModel';
 import type { GitHubAction, GitHubDomain, GitHubMetadata, CommitExtraFilesOptions, CommitFile } from '@shared/github/types';
-import type { SyncResult } from '@shared/api';
+import type { GitHubCommitResponse, GitHubPullRequestRequest, SyncResult } from '@shared/api';
 import type { GitHubApiClient } from '../githubApi';
 import { isGitHubAuthError } from '../githubApi';
 import type { ModelPersistence } from '../../../hooks/useModelPersistence';
@@ -17,6 +17,20 @@ import { ApiError, errorMessage } from '../../../api/http';
 
 type ShowToast = (message: string, type: 'success' | 'error' | 'info' | 'warning') => void;
 
+
+/** What a commit produced beyond the commit itself. */
+export type CommitOutcome = Pick<GitHubCommitResponse, 'pullRequest' | 'pullRequestError'>;
+
+export type CommitHandler = (
+  owner: string,
+  repo: string,
+  branch: string,
+  path: string,
+  message: string,
+  sha?: string,
+  extraFiles?: CommitExtraFilesOptions,
+  pullRequest?: GitHubPullRequestRequest,
+) => Promise<CommitOutcome>;
 export interface UseGitHubOperationsOptions {
   modelId: string;
   yamlContent: string;
@@ -97,7 +111,16 @@ export function useGitHubOperations({
 
   /** Called by the commit modal. Throws so the modal can show the error inline. */
   const handleCommit = useCallback(
-    async (owner: string, repo: string, branch: string, path: string, message: string, sha?: string, extraFiles?: CommitExtraFilesOptions) => {
+    async (
+      owner: string,
+      repo: string,
+      branch: string,
+      path: string,
+      message: string,
+      sha?: string,
+      extraFiles?: CommitExtraFilesOptions,
+      pullRequest?: GitHubPullRequestRequest,
+    ): Promise<CommitOutcome> => {
       if (!(await persistence.flush())) throw new Error('Save the model before committing (it has unsaved or conflicting changes)');
 
       const dir = path.slice(0, path.lastIndexOf('/') + 1);
@@ -133,10 +156,19 @@ export function useGitHubOperations({
           content,
           baseVersion: persistence.getVersion(),
           attachments,
+          pullRequest,
         });
         persistence.markSynced({ version: res.model.version, updatedAt: res.model.updatedAt, content, github: res.model.github });
         setGitHubMetadata(res.model.github);
-        showToast(`Committed ${res.fileCount} file${res.fileCount > 1 ? 's' : ''} to ${owner}/${repo}`, 'success');
+        const files = `${res.fileCount} file${res.fileCount > 1 ? 's' : ''}`;
+        if (res.pullRequest) {
+          showToast(`Committed ${files} to ${res.model.github.branch} and opened pull request #${res.pullRequest.number}`, 'success');
+        } else if (pullRequest) {
+          showToast(`Committed ${files} to ${res.model.github.branch}, but the pull request didn't open: ${res.pullRequestError ?? 'unknown error'}`, 'warning');
+        } else {
+          showToast(`Committed ${files} to ${owner}/${repo}`, 'success');
+        }
+        return { pullRequest: res.pullRequest, pullRequestError: res.pullRequestError };
       } catch (err) {
         if (isGitHubAuthError(err)) invalidateCredentials();
         if (err instanceof ApiError && err.code === 'conflict') {

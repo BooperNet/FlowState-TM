@@ -7,7 +7,8 @@ import { GitHubSyncModal } from '../../integrations/github/modals/GitHubSyncModa
 import { FileBrowser, type SourceType } from '../filebrowser/FileBrowser';
 import { GitHubLoadModalWrapper } from '../../integrations/github/modals/GitHubLoadModalWrapper';
 import { loadTemplateByPath } from '../../utils/templateLoader';
-import type { GitHubMetadata, GitHubAction, CommitExtraFilesOptions } from '@shared/github/types';
+import type { GitHubMetadata, GitHubAction } from '@shared/github/types';
+import type { CommitHandler } from '../../integrations/github/hooks/useGitHubOperations';
 import type { GitHubDomain } from '@shared/github/domains';
 import type { ModelDetail, SyncResult } from '@shared/api';
 import type { GitHubApiClient } from '../../integrations/github/githubApi';
@@ -65,7 +66,7 @@ export interface ModalLayerProps {
   showCommitModal: boolean;
   getCommitApiClient: () => Promise<GitHubApiClient | null>;
   onCommitModalClose: () => void;
-  onCommit: (owner: string, repo: string, branch: string, path: string, commitMessage: string, sha?: string, extraFiles?: CommitExtraFilesOptions) => Promise<void>;
+  onCommit: CommitHandler;
 
   requireConnection: (action: GitHubAction) => Promise<GitHubApiClient | null>;
 

@@ -42,7 +42,7 @@ Define threat models in human-readable YAML format with a clear schema for:
 - **Saved automatically**: models live on the FlowState server under your account, with autosave and conflict detection across tabs and devices
 - **Import and export**: import YAML files (or drag them onto the window); download YAML, or a ZIP with the YAML, a diagram PNG, and a Markdown report
 - **Share links**: a link to a snapshot that gives whoever opens it their own copy
-- **GitHub**: load from and commit to `.threat-models/` in your repositories, and sync control statuses from linked issues. You connect through the FlowState GitHub App: no tokens to create, and the short-lived tokens stay encrypted on the server.
+- **GitHub**: load from and commit to `.threat-models/` in your repositories (directly or through a new branch and pull request), and sync control statuses from linked issues. You connect through the FlowState GitHub App: no tokens to create, and the short-lived tokens stay encrypted on the server.
 - **Templates**: start from pre-built examples
 
 ### 📥 Export Options
@@ -174,7 +174,7 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps → New Git
 - **Callback URL:** `https://<host>/api/github/callback`. Turn on **Expire user authorization tokens**; leave **Request user authorization (OAuth) during installation** off.
 - **Setup URL:** `https://<host>/github-connected.html`, with **Redirect on update** on, so FlowState refreshes its repository list after you change the App's repositories.
 - **Webhook:** off.
-- **Repository permissions:** Contents read and write, Issues read-only (Metadata read-only is added automatically). No account permissions.
+- **Repository permissions:** Contents read and write, Pull requests read and write, Issues read-only (Metadata read-only is added automatically). No account permissions.
 - **Where can this GitHub App be installed:** any account, if you want to use it on repositories outside the account that owns it.
 
 Then generate a client secret and store the client ID and secret as `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET`. Each user connects from FlowState and installs the App on the repositories it may reach.

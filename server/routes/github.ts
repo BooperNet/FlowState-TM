@@ -40,6 +40,14 @@ const CommitBody = z.object({
     .array(z.object({ path: z.string().min(1).max(1024), content: z.string(), isBase64: z.boolean().optional() }))
     .max(5)
     .default([]),
+  pullRequest: z
+    .object({
+      branch: z.string().trim().min(1).max(255),
+      title: z.string().trim().min(1).max(256),
+      body: z.string().max(65_536).default(''),
+      draft: z.boolean().default(false),
+    })
+    .optional(),
 });
 
 const COMMIT_BODY_LIMIT = 20 * 1024 * 1024;
@@ -155,29 +163,68 @@ export function registerGitHubRoutes(
     const name = readName(body.content) ?? 'Untitled';
     const client = await clientFor(owner, body.domain);
 
-    let fileSha: string;
-    let commitSha: string;
-    if (body.attachments.length === 0) {
-      ({ fileSha, commitSha } = await client.putFile(body.owner, body.repo, body.path, body.content, body.message, body.branch, body.sha));
-    } else {
-      // The Git Data API has no per-file SHA guard, so check it ourselves first.
+    const pr = body.pullRequest;
+    if (pr && pr.branch === body.branch) throw new HttpError(400, 'bad_request', 'The new branch must differ from the base branch');
+    // Commits go to the new branch when opening a pull request.
+    const branch = pr ? pr.branch : body.branch;
+
+    // The Git Data API has no per-file SHA guard, and a new branch shouldn't be
+    // left behind by a commit that was always going to fail, so check first.
+    if (pr || body.attachments.length > 0) {
       const remote = await client.getFileSha(body.owner, body.repo, body.path, body.branch);
       if (remote !== (body.sha ?? null)) {
         throw new HttpError(409, 'github_conflict', `${body.path} changed on ${body.branch} since it was loaded`);
       }
-      const files: CommitFile[] = [{ path: body.path, content: body.content }, ...body.attachments];
-      ({ commitSha } = await client.commitFiles(body.owner, body.repo, body.branch, body.message, files));
-      fileSha = (await client.getFileSha(body.owner, body.repo, body.path, body.branch)) ?? commitSha;
+    }
+    if (pr) await client.createBranch(body.owner, body.repo, body.branch, pr.branch);
+
+    let fileSha: string;
+    let commitSha: string;
+    try {
+      if (body.attachments.length === 0) {
+        ({ fileSha, commitSha } = await client.putFile(body.owner, body.repo, body.path, body.content, body.message, branch, body.sha));
+      } else {
+        const files: CommitFile[] = [{ path: body.path, content: body.content }, ...body.attachments];
+        ({ commitSha } = await client.commitFiles(body.owner, body.repo, branch, body.message, files));
+        fileSha = (await client.getFileSha(body.owner, body.repo, body.path, branch)) ?? commitSha;
+      }
+    } catch (err) {
+      if (pr) await client.deleteBranch(body.owner, body.repo, pr.branch).catch(() => {});
+      throw err;
     }
 
+    // The commit landed. A pull request that fails to open doesn't undo it:
+    // the model links to the new branch either way.
+    let pullRequest: GitHubCommitResponse['pullRequest'];
+    let pullRequestError: string | undefined;
+    if (pr) {
+      try {
+        pullRequest = await client.createPullRequest(body.owner, body.repo, {
+          head: pr.branch,
+          base: body.branch,
+          title: pr.title,
+          body: pr.body,
+          draft: pr.draft,
+        });
+      } catch (err) {
+        req.log.warn({ err }, 'opening pull request failed');
+        pullRequestError = err instanceof Error ? err.message : 'Could not open the pull request';
+      }
+    }
+
+    const prev = model.github;
+    const sameBranch =
+      prev && prev.domain === client.domain && prev.owner === body.owner && prev.repository === body.repo && prev.branch === branch;
+    const prNumber = pullRequest?.number ?? (sameBranch ? prev.pullRequest : undefined);
     const github: GitHubMetadata = {
       domain: client.domain,
       owner: body.owner,
       repository: body.repo,
-      branch: body.branch,
+      branch,
       path: body.path,
       sha: fileSha,
       loadedAt: Date.now(),
+      ...(prNumber ? { pullRequest: prNumber } : {}),
     };
     const saved = models.update(owner, id, { name, content: body.content, baseVersion: body.baseVersion, github });
     let modelInfo: GitHubCommitResponse['model'];
@@ -189,7 +236,13 @@ export function registerGitHubRoutes(
       models.setGithub(owner, id, github);
       modelInfo = { version: body.baseVersion, updatedAt: model.updatedAt, name: model.name, github };
     }
-    return { model: modelInfo, commitSha, fileCount: 1 + body.attachments.length } satisfies GitHubCommitResponse;
+    return {
+      model: modelInfo,
+      commitSha,
+      fileCount: 1 + body.attachments.length,
+      ...(pullRequest ? { pullRequest } : {}),
+      ...(pullRequestError ? { pullRequestError } : {}),
+    } satisfies GitHubCommitResponse;
   });
 
   app.post('/api/models/:id/github/sync', async (req) => {

@@ -264,6 +264,118 @@ describe('GitHub commit and sync', () => {
     expect(stored.github).toMatchObject({ owner: 'acme', repository: 'app', sha: 'new-sha' });
   });
 
+  describe('pull requests', () => {
+    const NEW = 'threat-model/app-20261210';
+    const pr = (extra: object = {}) => ({ pullRequest: { branch: NEW, title: 'Update threat model', body: 'Why', ...extra } });
+    const prRoutes = (over: Routes = []): Routes => [
+      ...over,
+      ['GET /repos/acme/app/contents/.threat-models/app.yaml', () => ({ body: { type: 'file', sha: 'old-sha', content: '' } })],
+      ['GET /repos/acme/app/git/ref/heads/main', () => ({ body: { object: { sha: 'base-head' } } })],
+      ['POST /repos/acme/app/git/refs', ({ body }) => {
+        expect(body).toEqual({ ref: `refs/heads/${NEW}`, sha: 'base-head' });
+        return { status: 201, body: {} };
+      }],
+      ['PUT /repos/acme/app/contents/.threat-models/app.yaml', ({ body }) => {
+        expect(body).toMatchObject({ sha: 'old-sha', branch: NEW });
+        return { body: { content: { sha: 'new-sha' }, commit: { sha: 'commit-pr' } } };
+      }],
+      ['POST /repos/acme/app/pulls', ({ body }) => {
+        expect(body).toEqual({ title: 'Update threat model', head: NEW, base: 'main', body: 'Why', draft: true });
+        return { status: 201, body: { number: 7, html_url: 'https://evil.example/x' } };
+      }],
+    ];
+    const newModel = async (t: TestApp) =>
+      (await t.as(ALICE, { method: 'POST', url: '/api/models', payload: { content: MODEL_YAML } })).json<ModelDetail>();
+
+    it('commits to a new branch, opens the pull request and links the model to the branch', async () => {
+      const t = await connected(prRoutes());
+      const model = await newModel(t);
+      const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr({ draft: true })) });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        commitSha: 'commit-pr',
+        pullRequest: { number: 7, url: 'https://github.com/acme/app/pull/7' },
+        model: { github: { branch: NEW, sha: 'new-sha', pullRequest: 7 } },
+      });
+      expect(res.json().pullRequestError).toBeUndefined();
+    });
+
+    it('keeps the pull request on later commits to the same branch', async () => {
+      const t = await connected([
+        ['PUT /repos/acme/app/contents/.threat-models/app.yaml', ({ body }) => {
+          const b = body as { branch: string };
+          return { body: { content: { sha: `sha-${b.branch}` }, commit: { sha: 'c' } } };
+        }],
+        ...prRoutes(),
+      ]);
+      const model = await newModel(t);
+      const first = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr({ draft: true })) });
+      const linked = first.json().model;
+      const again = await t.as(ALICE, {
+        method: 'POST',
+        url: `/api/models/${model.id}/github/commit`,
+        payload: commitBody(model, { branch: NEW, sha: linked.github.sha, baseVersion: linked.version }),
+      });
+      expect(again.statusCode).toBe(200);
+      expect(again.json().model.github).toMatchObject({ branch: NEW, pullRequest: 7 });
+      // Committing somewhere else drops it.
+      const elsewhere = await t.as(ALICE, {
+        method: 'POST',
+        url: `/api/models/${model.id}/github/commit`,
+        payload: commitBody(model, { branch: 'main', baseVersion: again.json().model.version }),
+      });
+      expect(elsewhere.json().model.github.pullRequest).toBeUndefined();
+    });
+
+    it('refuses when the branch already exists, before committing', async () => {
+      const t = await connected(prRoutes([['POST /repos/acme/app/git/refs', () => ({ status: 422, body: { message: 'Reference already exists' } })]]));
+      const model = await newModel(t);
+      const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr()) });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'github_conflict', message: `Branch ${NEW} already exists` });
+      expect(t.stub.calls.some((c) => c.method === 'PUT')).toBe(false);
+    });
+
+    it('refuses before branching when the file changed on the base branch', async () => {
+      const t = await connected(prRoutes([['GET /repos/acme/app/contents/.threat-models/app.yaml', () => ({ body: { type: 'file', sha: 'moved', content: '' } })]]));
+      const model = await newModel(t);
+      const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr()) });
+      expect(res.statusCode).toBe(409);
+      expect(t.stub.calls.some((c) => c.url.endsWith('/git/refs'))).toBe(false);
+    });
+
+    it('deletes the new branch when the commit fails', async () => {
+      const t = await connected(
+        prRoutes([
+          ['PUT /repos/acme/app/contents/.threat-models/app.yaml', () => ({ status: 403, body: { message: 'Resource not accessible by integration' } })],
+          [`DELETE /repos/acme/app/git/refs/heads/${NEW}`, () => ({ status: 204 })],
+        ]),
+      );
+      const model = await newModel(t);
+      const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr()) });
+      expect(res.statusCode).toBe(403);
+      expect(t.stub.calls.some((c) => c.method === 'DELETE' && c.url.endsWith(NEW))).toBe(true);
+      expect((await t.as(ALICE, { url: `/api/models/${model.id}` })).json().github).toBeNull();
+    });
+
+    it('keeps the commit and reports the error when the pull request fails to open', async () => {
+      const t = await connected(prRoutes([['POST /repos/acme/app/pulls', () => ({ status: 403, body: { message: 'Resource not accessible by integration' } })]]));
+      const model = await newModel(t);
+      const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr()) });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ pullRequestError: 'Resource not accessible by integration', model: { github: { branch: NEW } } });
+      expect(res.json().pullRequest).toBeUndefined();
+      expect(res.json().model.github.pullRequest).toBeUndefined();
+    });
+
+    it('refuses a new branch equal to the base branch', async () => {
+      const t = await connected();
+      const model = await newModel(t);
+      const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, pr({ branch: 'main' })) });
+      expect(res.statusCode).toBe(400);
+    });
+  });
+
   it('commits attachments atomically and refuses when the remote file moved', async () => {
     let remoteSha = 'old-sha';
     const t = await connected([
