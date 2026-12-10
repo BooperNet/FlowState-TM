@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, EyeOff, ExternalLink, Trash2, AlertCircle, Save, Loader2, RefreshCw } from 'lucide-react';
+import { ExternalLink, Trash2, AlertCircle, Loader2, RefreshCw, Plug } from 'lucide-react';
 import type { GitHubMetadata } from '@shared/github/types';
-import type { GitHubCredentialInfo } from '@shared/api';
+import type { GitHubAppInfo, GitHubCredentialInfo } from '@shared/api';
 import { GITHUB_DOMAINS, type GitHubDomain } from '@shared/github/domains';
-import { deleteCredential, listCredentials, storeCredential } from '../githubApi';
+import { deleteCredential, getGitHubAppInfo, listCredentials, onGitHubConnectEvent, openGitHubConnect } from '../githubApi';
 import { errorMessage } from '../../../api/http';
 import './GitHubSettingsModal.css';
 
@@ -12,7 +12,7 @@ interface GitHubSettingsModalProps {
   onDomainChange: (domain: GitHubDomain) => void;
   githubMetadata?: GitHubMetadata | null;
   onClose: () => void;
-  /** A token was added or removed on the server. */
+  /** GitHub was connected or disconnected on the server. */
   onCredentialsChanged?: () => void;
   onSync?: () => void;
 }
@@ -26,68 +26,56 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
   onCredentialsChanged,
 }) => {
   const [credentials, setCredentials] = useState<GitHubCredentialInfo[] | null>(null);
-  const [showAddPat, setShowAddPat] = useState(false);
-  const [newPat, setNewPat] = useState('');
-  const [showNewPat, setShowNewPat] = useState(false);
-  const [patError, setPatError] = useState<string | null>(null);
-  const [isValidating, setIsValidating] = useState(false);
+  const [app, setApp] = useState<GitHubAppInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isConnecting, setIsConnecting] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       setCredentials(await listCredentials());
     } catch (err) {
-      setPatError(errorMessage(err, 'Could not load stored tokens'));
+      setError(errorMessage(err, 'Could not load the GitHub connection'));
       setCredentials([]);
     }
   }, []);
 
   useEffect(() => {
     void refresh();
+    getGitHubAppInfo().then(setApp, () => setApp({ configured: false, installUrl: null }));
   }, [refresh]);
+
+  useEffect(
+    () =>
+      onGitHubConnectEvent((status) => {
+        setIsConnecting(false);
+        if (status === 'connected') {
+          setError(null);
+          onCredentialsChanged?.();
+          void refresh();
+        } else if (status !== 'installed') {
+          setError(status === 'denied' ? 'GitHub access was not granted.' : 'Could not connect GitHub. Try again.');
+        }
+      }),
+    [refresh, onCredentialsChanged],
+  );
 
   const credential = credentials?.find((c) => c.domain === domain) ?? null;
 
-  const handleClearPat = async () => {
+  const handleConnect = () => {
+    setError(null);
+    setIsConnecting(true);
+    openGitHubConnect(domain);
+  };
+
+  const handleDisconnect = async () => {
     try {
       await deleteCredential(domain);
       onCredentialsChanged?.();
       await refresh();
     } catch (err) {
-      setPatError(errorMessage(err, 'Failed to remove token'));
+      setError(errorMessage(err, 'Failed to disconnect GitHub'));
     }
   };
-
-  const handleSavePat = async () => {
-    if (!newPat.trim()) {
-      setPatError('Please enter a token');
-      return;
-    }
-    setPatError(null);
-    setIsValidating(true);
-    try {
-      await storeCredential(domain, { token: newPat.trim(), action: 'load' });
-      onCredentialsChanged?.();
-      await refresh();
-      setNewPat('');
-      setShowAddPat(false);
-    } catch (err) {
-      setPatError(errorMessage(err, 'Invalid token or insufficient permissions'));
-    } finally {
-      setIsValidating(false);
-    }
-  };
-
-  const handleCancelAddPat = () => {
-    setShowAddPat(false);
-    setNewPat('');
-    setPatError(null);
-    setShowNewPat(false);
-  };
-
-  const patGuideUrl =
-    domain === 'github.com'
-      ? 'https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token'
-      : 'https://docs.github.com/en/enterprise-server@latest/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token';
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -121,106 +109,55 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
           </div>
         </div>
 
-        {/* PAT Section */}
+        {/* Connection */}
         <div className="settings-section">
-          <h3>Personal Access Token</h3>
-          {credentials === null ? (
+          <h3>GitHub Connection</h3>
+          {credentials === null || app === null ? (
             <div className="pat-status">
               <Loader2 size={16} className="spinner" />
+            </div>
+          ) : !app.configured ? (
+            <div className="pat-status">
+              <span className="pat-status-badge pat-not-stored">Not available</span>
+              <p className="pat-hint">No GitHub App is configured on this FlowState server.</p>
             </div>
           ) : credential ? (
             <div className="pat-status">
               <div className="pat-status-info">
                 <span className="pat-status-badge pat-stored">
-                  Token stored for {credential.domain} (@{credential.login})
+                  Connected to {credential.domain} as @{credential.login}
                 </span>
               </div>
               <p className="pat-hint">
-                Added {new Date(credential.createdAt).toLocaleString()}. Stored encrypted on the server and never
-                sent back to the browser.
+                Since {new Date(credential.createdAt).toLocaleString()}. FlowState acts as you through its GitHub
+                App, only on repositories where the App is installed. Tokens stay on the server.
               </p>
-              <button className="button button-danger clear-pat-btn" onClick={handleClearPat}>
+              <button className="button button-danger clear-pat-btn" onClick={handleDisconnect}>
                 <Trash2 size={16} />
-                Remove stored token
-              </button>
-            </div>
-          ) : !showAddPat ? (
-            <div className="pat-status">
-              <span className="pat-status-badge pat-not-stored">No token stored</span>
-              <p className="pat-hint">You'll be prompted for a token the first time you use GitHub.</p>
-              {patError && (
-                <div className="pat-error">
-                  <AlertCircle size={14} />
-                  <span>{patError}</span>
-                </div>
-              )}
-              <button className="button button-secondary" onClick={() => setShowAddPat(true)}>
-                Add Token
+                Disconnect
               </button>
             </div>
           ) : (
-            <div className="pat-input-form">
-              <div className="pat-input-group">
-                <label htmlFor="pat-input" className="pat-input-label">
-                  Enter Personal Access Token for {domain}
-                </label>
-                <div className="pat-input-wrapper">
-                  <input
-                    id="pat-input"
-                    type={showNewPat ? 'text' : 'password'}
-                    className="pat-input"
-                    value={newPat}
-                    onChange={(e) => setNewPat(e.target.value)}
-                    placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                    disabled={isValidating}
-                    autoComplete="off"
-                  />
-                  <button
-                    className="toggle-visibility-btn pat-input-toggle"
-                    onClick={() => setShowNewPat(!showNewPat)}
-                    type="button"
-                    aria-label={showNewPat ? 'Hide token' : 'Show token'}
-                  >
-                    {showNewPat ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              {patError && (
-                <div className="pat-error">
-                  <AlertCircle size={14} />
-                  <span>{patError}</span>
-                </div>
-              )}
-
-              <div className="pat-input-actions">
-                <button className="button button-primary" onClick={handleSavePat} disabled={isValidating || !newPat.trim()}>
-                  {isValidating ? (
-                    <>
-                      <Loader2 size={16} className="spinner" />
-                      Validating...
-                    </>
-                  ) : (
-                    <>
-                      <Save size={16} />
-                      Save Token
-                    </>
-                  )}
-                </button>
-                <button className="button button-secondary" onClick={handleCancelAddPat} disabled={isValidating}>
-                  Cancel
-                </button>
-              </div>
+            <div className="pat-status">
+              <span className="pat-status-badge pat-not-stored">Not connected</span>
+              <p className="pat-hint">You'll be asked to connect the first time you use GitHub.</p>
+              <button className="button button-secondary" onClick={handleConnect}>
+                {isConnecting ? <Loader2 size={16} className="spinner" /> : <Plug size={16} />}
+                {isConnecting ? 'Waiting for GitHub…' : 'Connect GitHub'}
+              </button>
             </div>
           )}
-          <a
-            href={patGuideUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="pat-guide-link"
-          >
-            Learn how to create a Personal Access Token <ExternalLink size={12} />
-          </a>
+          {error && (
+            <div className="pat-error">
+              <AlertCircle size={14} />
+              <span>{error}</span>
+            </div>
+          )}
+          {app?.installUrl && (
+            <a href={app.installUrl} target="_blank" rel="noopener noreferrer" className="pat-guide-link">
+              Choose which repositories FlowState can access <ExternalLink size={12} />
+            </a>
+          )}
         </div>
 
         {/* Current File Metadata */}

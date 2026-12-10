@@ -16,10 +16,15 @@ services:
       CF_ACCESS_AUD_FILE: /run/secrets/flowstate_access_aud
       ALLOWED_EMAILS_FILE: /run/secrets/flowstate_allowed_emails
       SECRET_KEY_FILE: /run/secrets/flowstate_secret_key
+      GITHUB_APP_CLIENT_ID_FILE: /run/secrets/flowstate_github_client_id
+      GITHUB_APP_CLIENT_SECRET_FILE: /run/secrets/flowstate_github_client_secret
+      GITHUB_APP_SLUG: boopernet-flowstate
     secrets:
       - flowstate_access_aud
       - flowstate_allowed_emails
       - flowstate_secret_key
+      - flowstate_github_client_id
+      - flowstate_github_client_secret
     volumes:
       - flowstate-data:/data
     # Not published: the Tunnel reaches it as http://flowstate:8080.
@@ -47,4 +52,8 @@ secrets:
   flowstate_allowed_emails:
     external: true
   flowstate_secret_key:
+    external: true
+  flowstate_github_client_id:
+    external: true
+  flowstate_github_client_secret:
     external: true

@@ -10,10 +10,11 @@ import { CSRF_HEADER, CSRF_VALUE, HttpError, sendError } from './http.ts';
 import { registerModelRoutes } from './routes/models.ts';
 import { registerGitHubRoutes } from './routes/github.ts';
 import type { FetchFn } from './github.ts';
+import { GitHubAppAuth } from './githubApp.ts';
 import type { MeResponse } from '@shared/api';
 
 export interface AppDeps {
-  cfg: Pick<Config, 'webRoot' | 'logLevel'>;
+  cfg: Pick<Config, 'webRoot' | 'logLevel'> & Partial<Pick<Config, 'githubApp'>>;
   db: Db;
   secretKey: Buffer;
   authenticate: Authenticator;
@@ -129,7 +130,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/api/me', async (req): Promise<MeResponse> => ({ email: req.userEmail }));
   registerModelRoutes(app, models, shares);
-  registerGitHubRoutes(app, models, credentials, deps.fetchFn);
+  const appAuth = new GitHubAppAuth(deps.cfg.githubApp ?? null, credentials, deps.fetchFn);
+  registerGitHubRoutes(app, models, credentials, appAuth, deps.fetchFn);
 
   const webRoot = deps.cfg.webRoot;
   if (webRoot) {

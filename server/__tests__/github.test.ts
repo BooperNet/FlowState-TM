@@ -1,60 +1,163 @@
 import { describe, it, expect } from 'vitest';
 import type { ModelDetail, SyncResult } from '@shared/api';
-import { makeApp, MODEL_YAML, stubFetch } from './helpers.ts';
+import { createHash } from 'node:crypto';
+import { makeApp, MODEL_YAML, stubFetch, type TestApp } from './helpers.ts';
 import { assertPath, assertRef } from '../github.ts';
 
 const ALICE = 'alice@example.com';
-const TOKEN = 'ghp_secret_token_value_1234567890';
+const TOKEN = 'ghu_access_token_value_1234567890';
+const REFRESH = 'ghr_refresh_token_value_1234567890';
 
-const user = () => ({ body: { login: 'alice-gh', id: 1, avatar_url: '', name: null }, headers: { 'X-OAuth-Scopes': 'repo' } });
+type Routes = Parameters<typeof stubFetch>[0];
 
-async function connected(routes: Parameters<typeof stubFetch>[0] = []) {
-  const stub = stubFetch([['GET /user', user], ...routes]);
+const user = () => ({ body: { login: 'alice-gh', id: 1, avatar_url: '', name: null } });
+const tokenGrant = (over: object = {}) => () => ({
+  body: { access_token: TOKEN, expires_in: 28800, refresh_token: REFRESH, refresh_token_expires_in: 15897600, token_type: 'bearer', ...over },
+});
+
+/** Run /connect and /callback as `who`; returns the redirect to the landing page. */
+async function authorize(t: TestApp, who = ALICE, stateFor = who) {
+  const start = await t.as(stateFor, { url: '/api/github/connect/github.com' });
+  expect(start.statusCode).toBe(302);
+  const url = new URL(String(start.headers.location));
+  const state = url.searchParams.get('state')!;
+  const done = await t.as(who, { url: `/api/github/callback?code=the-code&state=${encodeURIComponent(state)}` });
+  return { authorizeUrl: url, location: String(done.headers.location), state };
+}
+
+async function connected(routes: Routes = [], grant: Routes[number][1] = tokenGrant()) {
+  const stub = stubFetch([['POST /login/oauth/access_token', grant], ['GET /user', user], ...routes]);
   const t = await makeApp(stub.fn);
-  const res = await t.as(ALICE, { method: 'PUT', url: '/api/github/credentials/github.com', payload: { token: TOKEN, action: 'commit' } });
-  expect(res.statusCode).toBe(200);
+  const { location } = await authorize(t);
+  expect(location).toBe('/github-connected.html?status=connected');
   return { ...t, stub };
 }
 
-describe('GitHub credentials', () => {
-  it('validates, stores encrypted, and never returns the token', async () => {
-    const t = await connected();
+describe('GitHub App connection', () => {
+  it('sends the user to GitHub with a bound state and PKCE, then stores the tokens encrypted', async () => {
+    const stub = stubFetch([['POST /login/oauth/access_token', tokenGrant()], ['GET /user', user]]);
+    const t = await makeApp(stub.fn);
+    const { authorizeUrl, location } = await authorize(t);
+
+    expect(authorizeUrl.origin + authorizeUrl.pathname).toBe('https://github.com/login/oauth/authorize');
+    expect(authorizeUrl.searchParams.get('client_id')).toBe('Iv1.test');
+    expect(authorizeUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(location).toBe('/github-connected.html?status=connected');
+
+    const exchange = stub.calls.find((c) => c.url === '/login/oauth/access_token')!.body as Record<string, string>;
+    expect(exchange).toMatchObject({ client_id: 'Iv1.test', client_secret: 'app-secret', code: 'the-code' });
+    expect(createHash('sha256').update(exchange.code_verifier).digest('base64url')).toBe(authorizeUrl.searchParams.get('code_challenge'));
+
     const list = await t.as(ALICE, { url: '/api/github/credentials' });
     expect(list.json().credentials).toEqual([expect.objectContaining({ domain: 'github.com', login: 'alice-gh' })]);
     expect(list.body).not.toContain(TOKEN);
-
-    const raw = t.db.prepare('SELECT token_enc FROM github_credentials').get() as { token_enc: Uint8Array };
+    const raw = t.db.prepare('SELECT token_enc, refresh_enc FROM github_credentials').get() as { token_enc: Uint8Array; refresh_enc: Uint8Array };
     expect(Buffer.from(raw.token_enc).toString('latin1')).not.toContain(TOKEN);
+    expect(Buffer.from(raw.refresh_enc).toString('latin1')).not.toContain(REFRESH);
 
     // Other users have no credential.
     expect((await t.as('bob@example.com', { url: '/api/github/credentials' })).json().credentials).toEqual([]);
   });
 
-  it('rejects a classic token missing the scope the action needs', async () => {
-    const stub = stubFetch([['GET /user', () => ({ ...user(), headers: { 'X-OAuth-Scopes': 'public_repo' } })]]);
+  it("refuses a state that belongs to another user (login CSRF), and states are single-use", async () => {
+    const stub = stubFetch([['POST /login/oauth/access_token', tokenGrant()], ['GET /user', user]]);
     const t = await makeApp(stub.fn);
-    const res = await t.as(ALICE, { method: 'PUT', url: '/api/github/credentials/github.com', payload: { token: TOKEN, action: 'commit' } });
-    expect(res.statusCode).toBe(422);
-    expect(res.json()).toMatchObject({ error: 'github_token_rejected', tokenType: 'classic', missingPermissions: ['Missing scope: repo'] });
+    const { location, state } = await authorize(t, ALICE, 'mallory@example.com');
+    expect(location).toBe('/github-connected.html?status=expired');
+    expect(stub.calls).toEqual([]);
+
+    const replay = await t.as('mallory@example.com', { url: `/api/github/callback?code=x&state=${state}` });
+    expect(replay.headers.location).toBe('/github-connected.html?status=expired');
     expect((await t.as(ALICE, { url: '/api/github/credentials' })).json().credentials).toEqual([]);
+  });
+
+  it('reports a declined authorization and a failed exchange', async () => {
+    const t = await makeApp(stubFetch([['POST /login/oauth/access_token', () => ({ body: { error: 'bad_verification_code' } })]]).fn);
+    const denied = await t.as(ALICE, { url: '/api/github/callback?error=access_denied&state=x' });
+    expect(denied.headers.location).toBe('/github-connected.html?status=denied');
+    expect((await authorize(t)).location).toBe('/github-connected.html?status=expired');
   });
 
   it('rejects unknown domains', async () => {
     const t = await makeApp(stubFetch([]).fn);
-    const res = await t.as(ALICE, { method: 'PUT', url: '/api/github/credentials/evil.example', payload: { token: TOKEN } });
-    expect(res.statusCode).toBe(400);
+    expect((await t.as(ALICE, { url: '/api/github/connect/evil.example' })).statusCode).toBe(400);
   });
 
-  it('answers 401 github_not_connected when no token is stored', async () => {
+  it('answers 503 when no GitHub App is configured', async () => {
+    const t = await makeApp(stubFetch([]).fn, undefined, null);
+    expect((await t.as(ALICE, { url: '/api/github/app' })).json()).toEqual({ configured: false, installUrl: null });
+    expect((await t.as(ALICE, { url: '/api/github/connect/github.com' })).statusCode).toBe(503);
+  });
+
+  it('exposes the install link', async () => {
+    const t = await makeApp(stubFetch([]).fn);
+    expect((await t.as(ALICE, { url: '/api/github/app' })).json()).toEqual({
+      configured: true,
+      installUrl: 'https://github.com/apps/flowstate-test/installations/new',
+    });
+  });
+
+  it('answers 401 github_not_connected when not connected', async () => {
     const t = await makeApp(stubFetch([]).fn);
     const res = await t.as(ALICE, { url: '/api/github/github.com/repos' });
     expect(res.statusCode).toBe(401);
     expect(res.json().error).toBe('github_not_connected');
   });
 
-  it('deletes', async () => {
-    const t = await connected();
+  it('refreshes an expiring token once for concurrent requests', async () => {
+    let refreshes = 0;
+    const t = await connected(
+      [['GET /repos/acme/app', ({ headers }) => ({ body: { id: 1, name: 'app', auth: headers.get('authorization') } })]],
+      ({ body }) => {
+        const b = body as Record<string, string>;
+        if (b.grant_type !== 'refresh_token') return tokenGrant({ expires_in: 60 })(); // inside the refresh margin
+        expect(b.refresh_token).toBe(REFRESH);
+        refreshes++;
+        return tokenGrant({ access_token: 'ghu_new', refresh_token: 'ghr_new' })();
+      },
+    );
+    const [a, b] = await Promise.all([
+      t.as(ALICE, { url: '/api/github/github.com/repos/acme/app' }),
+      t.as(ALICE, { url: '/api/github/github.com/repos/acme/app' }),
+    ]);
+    expect(refreshes).toBe(1);
+    expect(a.json().auth).toBe('Bearer ghu_new');
+    expect(b.json().auth).toBe('Bearer ghu_new');
+    // The new token lasts 8h: no further refresh.
+    await t.as(ALICE, { url: '/api/github/github.com/repos/acme/app' });
+    expect(refreshes).toBe(1);
+  });
+
+  it('forgets the connection when the refresh token is rejected', async () => {
+    const t = await connected([], ({ body }) =>
+      (body as Record<string, string>).grant_type === 'refresh_token'
+        ? { body: { error: 'bad_refresh_token' } }
+        : tokenGrant({ expires_in: 60 })(),
+    );
+    const res = await t.as(ALICE, { url: '/api/github/github.com/repos/acme/app' });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toBe('github_not_connected');
+    expect((await t.as(ALICE, { url: '/api/github/credentials' })).json().credentials).toEqual([]);
+  });
+
+  it('forgets the connection when GitHub rejects the token', async () => {
+    const t = await connected([['GET /repos/acme/app/branches', () => ({ status: 401, body: { message: 'Bad credentials' } })]]);
+    const res = await t.as(ALICE, { url: '/api/github/github.com/repos/acme/app/branches' });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toMatchObject({ error: 'github_unauthorized', message: 'Bad credentials' });
+    expect((await t.as(ALICE, { url: '/api/github/credentials' })).json().credentials).toEqual([]);
+  });
+
+  it('disconnects, revoking the token on GitHub', async () => {
+    const t = await connected([
+      ['DELETE /applications/Iv1.test/token', ({ headers, body }) => {
+        expect(headers.get('authorization')).toBe(`Basic ${Buffer.from('Iv1.test:app-secret').toString('base64')}`);
+        expect(body).toEqual({ access_token: TOKEN });
+        return { status: 204 };
+      }],
+    ]);
     expect((await t.as(ALICE, { method: 'DELETE', url: '/api/github/credentials/github.com' })).statusCode).toBe(204);
+    expect(t.stub.calls.some((c) => c.method === 'DELETE')).toBe(true);
     expect((await t.as(ALICE, { url: '/api/github/credentials' })).json().credentials).toEqual([]);
   });
 });
@@ -86,6 +189,22 @@ describe('GitHub browsing', () => {
     expect(res.json().files.map((f: { path: string }) => f.path)).toEqual(['.threat-models/a.yaml', '.threat-models/sub/b.yml']);
   });
 
+  it('lists repositories from every installation the user can reach, newest first', async () => {
+    const repo = (id: number, full: string, updated: string) => ({
+      id, name: full.split('/')[1], full_name: full, description: null, private: true, default_branch: 'main',
+      owner: { login: full.split('/')[0], type: 'User' }, updated_at: updated,
+    });
+    const t = await connected([
+      ['GET /user/installations', () => ({ body: { total_count: 2, installations: [{ id: 11 }, { id: 22 }] } })],
+      ['GET /user/installations/11/repositories', () => ({ body: { repositories: [repo(1, 'alice/old', '2026-01-01T00:00:00Z')] } })],
+      ['GET /user/installations/22/repositories', () => ({ body: { repositories: [repo(2, 'acme/new', '2026-12-01T00:00:00Z')] } })],
+    ]);
+    const res = await t.as(ALICE, { url: '/api/github/github.com/repos' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().repos.map((r: { full_name: string }) => r.full_name)).toEqual(['acme/new', 'alice/old']);
+    expect(res.json().hasNext).toBe(false);
+  });
+
   it('decodes file content as UTF-8', async () => {
     const t = await connected([
       ['GET /repos/acme/app/contents/.threat-models/a.yaml', () => ({ body: { type: 'file', sha: 'abc', content: Buffer.from('name: Café ☕').toString('base64') } })],
@@ -102,16 +221,10 @@ describe('GitHub browsing', () => {
     expect(() => assertPath('a/./b')).toThrow();
     expect(() => assertRef('main..evil')).toThrow();
     expect(() => assertRef('feature/x')).not.toThrow();
-    // Only /user was called (credential setup); nothing reached GitHub.
-    expect(t.stub.calls.map((c) => c.url)).toEqual(['/user']);
+    // Only the connection setup reached GitHub.
+    expect(t.stub.calls.map((c) => c.url)).toEqual(['/login/oauth/access_token', '/user']);
   });
 
-  it('maps GitHub 401 to github_unauthorized', async () => {
-    const t = await connected([['GET /repos/acme/app/branches', () => ({ status: 401, body: { message: 'Bad credentials' } })]]);
-    const res = await t.as(ALICE, { url: '/api/github/github.com/repos/acme/app/branches' });
-    expect(res.statusCode).toBe(401);
-    expect(res.json()).toMatchObject({ error: 'github_unauthorized', message: 'Bad credentials' });
-  });
 });
 
 describe('GitHub commit and sync', () => {
@@ -196,7 +309,7 @@ describe('GitHub commit and sync', () => {
     const res = await t.as(ALICE, { method: 'POST', url: `/api/models/${model.id}/github/commit`, payload: commitBody(model, { baseVersion: 7 }) });
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe('conflict');
-    expect(t.stub.calls).toHaveLength(1); // only the credential check
+    expect(t.stub.calls).toHaveLength(2); // only the connection setup
   });
 
   it('syncs control statuses from issues in the linked repository', async () => {

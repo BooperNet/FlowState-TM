@@ -1,19 +1,24 @@
 /**
  * GitHub connection state for the editor: which domain is active, the linked
- * file's metadata, and the token prompt.
+ * file's metadata, and the "connect GitHub" prompt.
  *
- * Tokens live on the server (encrypted). `requirePat` only checks whether one
- * is stored and prompts for it if not; nothing token-related is kept in the
- * browser.
+ * Tokens live on the server (GitHub App user tokens, encrypted). The browser
+ * only knows whether a domain is connected. Connecting happens in a new tab
+ * (GitHub's consent page), which reports back via a BroadcastChannel.
  */
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { GitHubAction, GitHubMetadata } from '@shared/github/types';
 import type { GitHubDomain } from '@shared/github/domains';
 import { getDefaultDomain, isValidDomain } from '@shared/github/domains';
-import { GitHubApiClient, listCredentials, storeCredential } from '../githubApi';
-import { ApiError } from '../../../api/http';
+import { GitHubApiClient, listCredentials, onGitHubConnectEvent, openGitHubConnect } from '../githubApi';
 
 const DOMAIN_STORAGE_KEY = 'flowstate-github-domain';
+
+const CONNECT_ERRORS: Record<string, string> = {
+  denied: 'GitHub access was not granted.',
+  expired: 'The GitHub sign-in expired. Try again.',
+  failed: 'Could not connect GitHub. Try again.',
+};
 
 function initialDomain(): GitHubDomain {
   const saved = localStorage.getItem(DOMAIN_STORAGE_KEY);
@@ -23,21 +28,22 @@ function initialDomain(): GitHubDomain {
 export interface UseGitHubIntegrationResult {
   domain: GitHubDomain;
   githubMetadata: GitHubMetadata | null;
-  isPatModalOpen: boolean;
+  isConnectModalOpen: boolean;
   isSettingsModalOpen: boolean;
-  patModalAction: GitHubAction | null;
-  patError: string | null;
-  isValidatingPat: boolean;
+  connectAction: GitHubAction | null;
+  connectError: string | null;
+  /** A GitHub tab is open and we're waiting for it to report back. */
+  isConnecting: boolean;
 
   setDomain: (domain: GitHubDomain) => void;
   setGitHubMetadata: (metadata: GitHubMetadata | null) => void;
-  closePatModal: () => void;
+  closeConnectModal: () => void;
   openSettingsModal: () => void;
   closeSettingsModal: () => void;
-  /** Validate and store a token on the server. Resolves true on success. */
-  submitPat: (token: string) => Promise<boolean>;
-  /** Resolve a client once a token is stored for the active domain, prompting if needed; null if cancelled. */
-  requirePat: (action: GitHubAction) => Promise<GitHubApiClient | null>;
+  /** Open GitHub's authorization page for the active domain in a new tab. */
+  startConnect: () => void;
+  /** Resolve a client once the active domain is connected, prompting if needed; null if cancelled. */
+  requireConnection: (action: GitHubAction) => Promise<GitHubApiClient | null>;
   /** Forget the cached "connected" state, e.g. after GitHub rejected the stored token. */
   invalidateCredentials: () => void;
 }
@@ -45,15 +51,19 @@ export interface UseGitHubIntegrationResult {
 export function useGitHubIntegration(initialMetadata: GitHubMetadata | null = null): UseGitHubIntegrationResult {
   const [domain, setDomainState] = useState<GitHubDomain>(initialDomain);
   const [githubMetadata, setGitHubMetadata] = useState<GitHubMetadata | null>(initialMetadata);
-  const [isPatModalOpen, setIsPatModalOpen] = useState(false);
+  const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
-  const [patModalAction, setPatModalAction] = useState<GitHubAction | null>(null);
-  const [patError, setPatError] = useState<string | null>(null);
-  const [isValidatingPat, setIsValidatingPat] = useState(false);
+  const [connectAction, setConnectAction] = useState<GitHubAction | null>(null);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [isConnecting, setIsConnecting] = useState(false);
 
   /** Domains with a stored token, as last seen from the server. */
   const connectedRef = useRef<Set<string> | null>(null);
   const pendingResolveRef = useRef<((client: GitHubApiClient | null) => void) | null>(null);
+  const domainRef = useRef(domain);
+  useEffect(() => {
+    domainRef.current = domain;
+  }, [domain]);
 
   const setDomain = useCallback((next: GitHubDomain) => {
     setDomainState(next);
@@ -65,57 +75,61 @@ export function useGitHubIntegration(initialMetadata: GitHubMetadata | null = nu
     pendingResolveRef.current = null;
   };
 
-  const closePatModal = useCallback(() => {
-    setIsPatModalOpen(false);
-    setPatModalAction(null);
-    setPatError(null);
+  const loadConnected = async (): Promise<Set<string>> => {
+    try {
+      connectedRef.current = new Set((await listCredentials()).map((c) => c.domain));
+    } catch {
+      connectedRef.current = new Set();
+    }
+    return connectedRef.current;
+  };
+
+  const closeConnectModal = useCallback(() => {
+    setIsConnectModalOpen(false);
+    setConnectAction(null);
+    setConnectError(null);
+    setIsConnecting(false);
     settlePending(null);
   }, []);
 
-  const submitPat = useCallback(
-    async (token: string): Promise<boolean> => {
-      setIsValidatingPat(true);
-      setPatError(null);
-      try {
-        await storeCredential(domain, { token, action: patModalAction ?? 'load' });
-        connectedRef.current = new Set([...(connectedRef.current ?? []), domain]);
-        setIsPatModalOpen(false);
-        setPatModalAction(null);
-        settlePending(new GitHubApiClient(domain));
-        return true;
-      } catch (err) {
-        if (err instanceof ApiError && err.code === 'github_token_rejected') {
-          const missing = (err.body?.missingPermissions as string[] | undefined)?.join(', ') || 'unknown permissions';
-          const type = err.body?.tokenType === 'classic' ? ' (classic PAT)' : err.body?.tokenType === 'fine-grained' ? ' (fine-grained PAT)' : '';
-          setPatError(`Token is missing required permissions${type}: ${missing}. Create a token with the right permissions.`);
-        } else {
-          setPatError(err instanceof Error ? err.message : 'Failed to validate token. Please try again.');
+  const startConnect = useCallback(() => {
+    setConnectError(null);
+    setIsConnecting(true);
+    openGitHubConnect(domain);
+  }, [domain]);
+
+  // The GitHub tab reports the outcome; on success, finish whatever asked for it.
+  useEffect(
+    () =>
+      onGitHubConnectEvent(async (status) => {
+        if (status === 'connected') {
+          const connected = await loadConnected();
+          setIsConnecting(false);
+          if (pendingResolveRef.current && connected.has(domainRef.current)) {
+            setIsConnectModalOpen(false);
+            setConnectAction(null);
+            settlePending(new GitHubApiClient(domainRef.current));
+          }
+        } else if (status !== 'installed') {
+          setIsConnecting(false);
+          setConnectError(CONNECT_ERRORS[status] ?? CONNECT_ERRORS.failed);
         }
-        return false;
-      } finally {
-        setIsValidatingPat(false);
-      }
-    },
-    [domain, patModalAction],
+      }),
+    [],
   );
 
-  const requirePat = useCallback(
+  const requireConnection = useCallback(
     async (action: GitHubAction): Promise<GitHubApiClient | null> => {
-      if (!connectedRef.current) {
-        try {
-          connectedRef.current = new Set((await listCredentials()).map((c) => c.domain));
-        } catch {
-          connectedRef.current = new Set();
-        }
-      }
-      if (connectedRef.current.has(domain)) return new GitHubApiClient(domain);
+      const connected = connectedRef.current ?? (await loadConnected());
+      if (connected.has(domain)) return new GitHubApiClient(domain);
 
       settlePending(null);
       return new Promise((resolve) => {
         pendingResolveRef.current = resolve;
-        setPatModalAction(action);
-        setPatError(null);
-        setIsPatModalOpen(true);
+        setConnectAction(action);
+        setConnectError(null);
+        setIsConnecting(false);
+        setIsConnectModalOpen(true);
       });
     },
     [domain],
@@ -128,18 +142,18 @@ export function useGitHubIntegration(initialMetadata: GitHubMetadata | null = nu
   return {
     domain,
     githubMetadata,
-    isPatModalOpen,
+    isConnectModalOpen,
     isSettingsModalOpen,
-    patModalAction,
-    patError,
-    isValidatingPat,
+    connectAction,
+    connectError,
+    isConnecting,
     setDomain,
     setGitHubMetadata,
-    closePatModal,
+    closeConnectModal,
     openSettingsModal: useCallback(() => setIsSettingsModalOpen(true), []),
     closeSettingsModal: useCallback(() => setIsSettingsModalOpen(false), []),
-    submitPat,
-    requirePat,
+    startConnect,
+    requireConnection,
     invalidateCredentials,
   };
 }

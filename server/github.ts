@@ -1,6 +1,7 @@
 /**
  * Server-side GitHub REST client. The browser never sees the token: it calls
- * FlowState's API, which calls GitHub with the user's stored credential.
+ * FlowState's API, which calls GitHub with the user's GitHub App user access
+ * token. That token only reaches repositories where the App is installed.
  *
  * Every owner/repo/path/ref that reaches a URL is validated first, so a request
  * can only ever address `/repos/{owner}/{repo}/...` on the configured domain.
@@ -9,15 +10,12 @@ import type { GitHubDomain } from '@shared/github/domains';
 import { API_BASE_URLS, isValidDomain } from '@shared/github/domains';
 import type {
   CommitFile,
-  GitHubAction,
   GitHubBranch,
   GitHubContent,
   GitHubIssue,
   GitHubRepository,
   GitHubUser,
-  TokenValidationResult,
 } from '@shared/github/types';
-import { CLASSIC_REQUIRED_SCOPES } from '@shared/github/types';
 import type { GitHubThreatModelFile } from '@shared/api';
 
 export class GitHubApiError extends Error {
@@ -59,6 +57,9 @@ export function assertRef(ref: string): void {
   }
 }
 
+/** Per installation: 1000 repositories is plenty for a picker. */
+const MAX_REPO_PAGES = 10;
+
 const enc = encodeURIComponent;
 const encPath = (path: string) => path.split('/').map(enc).join('/');
 
@@ -76,13 +77,16 @@ export class GitHubClient {
   private readonly token: string;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchFn;
+  private readonly onUnauthorized: () => void;
 
-  constructor(token: string, domain: string, fetchFn: FetchFn = fetch) {
+  /** `onUnauthorized` runs when GitHub rejects the token (revoked or expired). */
+  constructor(token: string, domain: string, fetchFn: FetchFn = fetch, onUnauthorized: () => void = () => {}) {
     assertDomain(domain);
     this.domain = domain;
     this.token = token;
     this.baseUrl = API_BASE_URLS[domain];
     this.fetchFn = fetchFn;
+    this.onUnauthorized = onUnauthorized;
   }
 
   private async raw(endpoint: string, opts: RequestOptions = {}): Promise<Response> {
@@ -106,6 +110,7 @@ export class GitHubClient {
       } catch {
         // not JSON
       }
+      if (res.status === 401) this.onUnauthorized();
       throw new GitHubApiError(message, res.status);
     }
     return res;
@@ -126,12 +131,27 @@ export class GitHubClient {
     return this.request<GitHubUser>('/user');
   }
 
-  /** One page (100) of repositories the user can access, most recently updated first. */
-  listAccessibleRepositories(page = 1): Promise<GitHubRepository[]> {
+  /**
+   * One page (100) of repositories reachable with this token: those the user
+   * can access in every installation of the App, most recently updated first.
+   * GitHub has no single sorted listing for this, so all are collected first.
+   */
+  async listAccessibleRepositories(page = 1): Promise<GitHubRepository[]> {
     const p = Math.max(1, Math.min(1000, Math.trunc(page) || 1));
-    return this.request<GitHubRepository[]>(
-      `/user/repos?per_page=100&page=${p}&sort=updated&affiliation=owner,collaborator,organization_member`,
-    );
+    const { installations } = await this.request<{ installations: Array<{ id: number }> }>('/user/installations?per_page=100');
+    const byId = new Map<number, GitHubRepository>();
+    for (const { id } of installations) {
+      if (!Number.isSafeInteger(id)) continue;
+      for (let n = 1; n <= MAX_REPO_PAGES; n++) {
+        const { repositories } = await this.request<{ repositories: GitHubRepository[] }>(
+          `/user/installations/${id}/repositories?per_page=100&page=${n}`,
+        );
+        repositories.forEach((r) => byId.set(r.id, r));
+        if (repositories.length < 100) break;
+      }
+    }
+    const all = [...byId.values()].sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
+    return all.slice((p - 1) * 100, p * 100);
   }
 
   getRepository(owner: string, repo: string): Promise<GitHubRepository> {
@@ -245,53 +265,6 @@ export class GitHubClient {
     return { commitSha: commit.sha };
   }
 
-  /**
-   * Check the token can do `action`. Classic PATs list scopes in a header;
-   * fine-grained tokens don't, so those are probed with a read.
-   */
-  async validateForAction(action: GitHubAction): Promise<TokenValidationResult> {
-    let res: Response;
-    try {
-      res = await this.raw('/user');
-    } catch (err) {
-      if (err instanceof GitHubApiError && err.status === 401) {
-        return { valid: false, missingPermissions: ['Valid authentication: the token may be expired or revoked'], tokenType: 'unknown' };
-      }
-      throw err;
-    }
-    const user = (await res.json()) as GitHubUser;
-    const scopesHeader = res.headers.get('X-OAuth-Scopes');
-
-    if (scopesHeader !== null) {
-      const granted = scopesHeader.split(',').map((s) => s.trim()).filter(Boolean);
-      const missing = CLASSIC_REQUIRED_SCOPES[action]
-        .filter((group) => !group.some((scope) => granted.includes(scope)))
-        .map((group) => `Missing scope: ${group.join(' or ')}`);
-      return { valid: missing.length === 0, user, missingPermissions: missing, tokenType: 'classic' };
-    }
-
-    const missing: string[] = [];
-    if (action === 'load' || action === 'commit' || action === 'sync') {
-      try {
-        const repos = await this.request<GitHubRepository[]>('/user/repos?per_page=1&sort=updated');
-        if (repos.length === 0) {
-          missing.push('Contents (Read): token has no access to any repositories');
-        } else {
-          try {
-            await this.listBranches(repos[0].owner.login, repos[0].name);
-          } catch (err) {
-            if (err instanceof GitHubApiError && (err.status === 403 || err.status === 404)) {
-              missing.push('Contents (Read): token cannot read repository contents');
-            }
-          }
-        }
-      } catch (err) {
-        missing.push(err instanceof GitHubApiError && err.status === 403 ? 'Metadata (Read): no repository access' : 'Contents (Read): could not verify repository access');
-      }
-    }
-    // Write and issue permissions can't be probed without side effects; they surface at call time.
-    return { valid: missing.length === 0, user, missingPermissions: missing, tokenType: 'fine-grained' };
-  }
 }
 
 /** Run fn over items with at most `limit` in flight. */

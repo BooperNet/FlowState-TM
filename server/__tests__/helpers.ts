@@ -3,6 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { buildApp } from '../app.ts';
 import { openDb, type Db } from '../db.ts';
 import type { FetchFn } from '../github.ts';
+import type { GitHubAppConfig } from '../config.ts';
+
+export const TEST_GITHUB_APP: GitHubAppConfig = { clientId: 'Iv1.test', clientSecret: 'app-secret', slug: 'flowstate-test', redirectUri: null };
 
 export const MODEL_YAML = `schema_version: '1.0'
 name: Test Model
@@ -42,10 +45,14 @@ export interface TestApp {
   as: (user: string, opts: InjectOptions) => Promise<LightMyRequestResponse>;
 }
 
-export async function makeApp(fetchFn?: FetchFn, rateLimitPerMinute?: number): Promise<TestApp> {
+export async function makeApp(
+  fetchFn?: FetchFn,
+  rateLimitPerMinute?: number,
+  githubApp: GitHubAppConfig | null = TEST_GITHUB_APP,
+): Promise<TestApp> {
   const db = openDb(':memory:');
   const app = await buildApp({
-    cfg: { webRoot: null, logLevel: 'silent' },
+    cfg: { webRoot: null, logLevel: 'silent', githubApp },
     db,
     secretKey: randomBytes(32),
     logger: false,

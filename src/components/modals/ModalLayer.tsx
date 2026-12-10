@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo, useImperativeHandle, forwardRef } from 'react';
 import { SaveConflictModal } from './SaveConflictModal';
-import { PatModal } from '../../integrations/github/modals/PatModal';
+import { ConnectModal } from '../../integrations/github/modals/ConnectModal';
 import { GitHubSettingsModal } from '../../integrations/github/modals/GitHubSettingsModal';
 import { GitHubCommitModal } from '../../integrations/github/modals/GitHubCommitModal';
 import { GitHubSyncModal } from '../../integrations/github/modals/GitHubSyncModal';
@@ -38,14 +38,14 @@ export interface ModalLayerProps {
   showToast: (message: string, type: 'success' | 'error' | 'warning' | 'info') => void;
 
   // PAT modal (state owned by useGitHubIntegration)
-  isPatModalOpen: boolean;
-  patModalAction: GitHubAction | null;
+  isConnectModalOpen: boolean;
+  connectAction: GitHubAction | null;
   githubDomain: GitHubDomain;
-  onSubmitPat: (token: string) => Promise<boolean>;
-  onClosePatModal: () => void;
+  onStartConnect: () => void;
+  onCloseConnectModal: () => void;
   onChangeDomain: (domain: GitHubDomain) => void;
-  isValidatingPat: boolean;
-  patError: string | null;
+  isConnecting: boolean;
+  connectError: string | null;
 
   // Settings modal
   isSettingsModalOpen: boolean;
@@ -67,7 +67,7 @@ export interface ModalLayerProps {
   onCommitModalClose: () => void;
   onCommit: (owner: string, repo: string, branch: string, path: string, commitMessage: string, sha?: string, extraFiles?: CommitExtraFilesOptions) => Promise<void>;
 
-  requirePat: (action: GitHubAction) => Promise<GitHubApiClient | null>;
+  requireConnection: (action: GitHubAction) => Promise<GitHubApiClient | null>;
 
   // File browser chrome
   isDarkMode: boolean;
@@ -87,14 +87,14 @@ export const ModalLayer = forwardRef<ModalLayerHandle, ModalLayerProps>(function
     onOpenModel,
     conflictHandlers,
     showToast,
-    isPatModalOpen,
-    patModalAction,
+    isConnectModalOpen,
+    connectAction,
     githubDomain,
-    onSubmitPat,
-    onClosePatModal,
+    onStartConnect,
+    onCloseConnectModal,
     onChangeDomain,
-    isValidatingPat,
-    patError,
+    isConnecting,
+    connectError,
     isSettingsModalOpen,
     githubMetadata,
     onCloseSettingsModal,
@@ -109,7 +109,7 @@ export const ModalLayer = forwardRef<ModalLayerHandle, ModalLayerProps>(function
     getCommitApiClient,
     onCommitModalClose,
     onCommit,
-    requirePat,
+    requireConnection,
     isDarkMode,
     onDarkModeChange,
     onGenerateShareLink,
@@ -273,15 +273,15 @@ export const ModalLayer = forwardRef<ModalLayerHandle, ModalLayerProps>(function
         />
       )}
 
-      {isPatModalOpen && patModalAction && (
-        <PatModal
-          action={patModalAction}
+      {isConnectModalOpen && connectAction && (
+        <ConnectModal
+          action={connectAction}
           domain={githubDomain}
-          onSubmit={onSubmitPat}
-          onCancel={onClosePatModal}
+          onConnect={onStartConnect}
+          onCancel={onCloseConnectModal}
           onChangeDomain={onChangeDomain}
-          isValidating={isValidatingPat}
-          error={patError || undefined}
+          isConnecting={isConnecting}
+          error={connectError || undefined}
         />
       )}
 
@@ -339,7 +339,7 @@ export const ModalLayer = forwardRef<ModalLayerHandle, ModalLayerProps>(function
           onFileSelect={handleGitHubFileSelect}
           onBack={closeBrowser}
           onError={handleGitHubError}
-          requirePat={requirePat}
+          requireConnection={requireConnection}
         />
       )}
 

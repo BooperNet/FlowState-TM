@@ -173,8 +173,23 @@ interface CredentialRow {
   domain: string;
   login: string;
   token_enc: Uint8Array;
+  refresh_enc: Uint8Array | null;
+  expires_at: number | null;
+  refresh_expires_at: number | null;
   created_at: number;
 }
+
+/** A GitHub App user access token and, when the App expires tokens, its refresh token. */
+export interface GitHubTokens {
+  accessToken: string;
+  /** ms epoch; null when the App doesn't expire tokens. */
+  expiresAt: number | null;
+  refreshToken: string | null;
+  refreshExpiresAt: number | null;
+}
+
+/** OAuth `state` values live this long between /connect and /callback. */
+export const OAUTH_STATE_TTL_MS = 10 * 60_000;
 
 /** GitHub tokens, encrypted at rest and never returned to the browser. */
 export class CredentialStore {
@@ -188,8 +203,8 @@ export class CredentialStore {
     this.now = now;
   }
 
-  private aad(owner: string, domain: string): string {
-    return `github-token\n${owner}\n${domain}`;
+  private aad(kind: 'token' | 'refresh', owner: string, domain: string): string {
+    return `github-${kind}\n${owner}\n${domain}`;
   }
 
   list(owner: string): GitHubCredentialInfo[] {
@@ -199,25 +214,78 @@ export class CredentialStore {
     return rows.map((r) => ({ domain: r.domain, login: r.login, createdAt: r.created_at }));
   }
 
-  put(owner: string, domain: string, login: string, token: string): GitHubCredentialInfo {
+  /** Store tokens from a new authorization. */
+  put(owner: string, domain: string, login: string, tokens: GitHubTokens): GitHubCredentialInfo {
     const createdAt = this.now();
     this.db
       .prepare(
-        `INSERT INTO github_credentials (owner, domain, login, token_enc, created_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (owner, domain) DO UPDATE SET login = excluded.login, token_enc = excluded.token_enc, created_at = excluded.created_at`,
+        `INSERT INTO github_credentials (owner, domain, login, token_enc, refresh_enc, expires_at, refresh_expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (owner, domain) DO UPDATE SET login = excluded.login, token_enc = excluded.token_enc,
+           refresh_enc = excluded.refresh_enc, expires_at = excluded.expires_at,
+           refresh_expires_at = excluded.refresh_expires_at, created_at = excluded.created_at`,
       )
-      .run(owner, domain, login, seal(this.key, token, this.aad(owner, domain)), createdAt);
+      .run(owner, domain, login, ...this.sealTokens(owner, domain, tokens), createdAt);
     return { domain, login, createdAt };
   }
 
-  getToken(owner: string, domain: string): string | null {
+  /** Replace the tokens after a refresh, keeping login and createdAt. */
+  updateTokens(owner: string, domain: string, tokens: GitHubTokens): void {
+    this.db
+      .prepare(
+        'UPDATE github_credentials SET token_enc = ?, refresh_enc = ?, expires_at = ?, refresh_expires_at = ? WHERE owner = ? AND domain = ?',
+      )
+      .run(...this.sealTokens(owner, domain, tokens), owner, domain);
+  }
+
+  private sealTokens(owner: string, domain: string, t: GitHubTokens): [Buffer, Buffer | null, number | null, number | null] {
+    return [
+      seal(this.key, t.accessToken, this.aad('token', owner, domain)),
+      t.refreshToken ? seal(this.key, t.refreshToken, this.aad('refresh', owner, domain)) : null,
+      t.expiresAt,
+      t.refreshExpiresAt,
+    ];
+  }
+
+  getTokens(owner: string, domain: string): GitHubTokens | null {
     const row = this.db
-      .prepare('SELECT token_enc FROM github_credentials WHERE owner = ? AND domain = ?')
-      .get(owner, domain) as Pick<CredentialRow, 'token_enc'> | undefined;
-    return row ? open(this.key, row.token_enc, this.aad(owner, domain)) : null;
+      .prepare('SELECT token_enc, refresh_enc, expires_at, refresh_expires_at FROM github_credentials WHERE owner = ? AND domain = ?')
+      .get(owner, domain) as Pick<CredentialRow, 'token_enc' | 'refresh_enc' | 'expires_at' | 'refresh_expires_at'> | undefined;
+    if (!row) return null;
+    return {
+      accessToken: open(this.key, row.token_enc, this.aad('token', owner, domain)),
+      refreshToken: row.refresh_enc ? open(this.key, row.refresh_enc, this.aad('refresh', owner, domain)) : null,
+      expiresAt: row.expires_at,
+      refreshExpiresAt: row.refresh_expires_at,
+    };
   }
 
   delete(owner: string, domain: string): boolean {
     return Number(this.db.prepare('DELETE FROM github_credentials WHERE owner = ? AND domain = ?').run(owner, domain).changes) > 0;
+  }
+
+  // ── OAuth state (login CSRF + PKCE verifier) ──────────────────────────────
+
+  createState(owner: string, domain: string, verifier: string): string {
+    const state = randomId(24);
+    const now = this.now();
+    this.db.prepare('DELETE FROM github_oauth_states WHERE created_at < ?').run(now - OAUTH_STATE_TTL_MS);
+    this.db
+      .prepare('INSERT INTO github_oauth_states (state, owner, domain, verifier, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(state, owner, domain, verifier, now);
+    return state;
+  }
+
+  /** One-time: returns the state's domain and verifier if it belongs to `owner` and hasn't expired. */
+  consumeState(owner: string, state: string): { domain: string; verifier: string } | null {
+    return transaction(this.db, () => {
+      const row = this.db.prepare('SELECT owner, domain, verifier, created_at FROM github_oauth_states WHERE state = ?').get(state) as
+        | { owner: string; domain: string; verifier: string; created_at: number }
+        | undefined;
+      if (!row) return null;
+      this.db.prepare('DELETE FROM github_oauth_states WHERE state = ?').run(state);
+      if (row.owner !== owner || row.created_at < this.now() - OAUTH_STATE_TTL_MS) return null;
+      return { domain: row.domain, verifier: row.verifier };
+    });
   }
 }

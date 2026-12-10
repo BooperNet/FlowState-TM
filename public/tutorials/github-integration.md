@@ -4,7 +4,7 @@ Learn how to use FlowState TM's GitHub integration for version control and team 
 
 ## What You'll Learn
 
-- Setting up GitHub Personal Access Tokens
+- Connecting FlowState to GitHub
 - Understanding the `.threat-models` folder convention
 - Committing threat models to GitHub
 - Loading threat models from GitHub
@@ -23,41 +23,23 @@ GitHub integration provides:
 
 ## Setup
 
-### Creating a Personal Access Token
+### Connecting GitHub
 
-FlowState requires a [Personal Access Token (PAT)](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) to access your GitHub repositories.
+FlowState reaches GitHub through the **FlowState GitHub App**. You don't create or paste any tokens.
 
-**Fine-grained token (recommended):**
+The first time you use a GitHub feature, FlowState asks you to connect:
 
-1. Go to your GitHub Developer Settings → Personal Access Tokens → Fine-grained tokens
-2. Click **Generate new token**
-3. Configure:
-   - **Name:** FlowState TM
-   - **Expiration:** Choose your preference (90 days recommended)
-   - **Repository access:** Select specific repositories
-   - **Permissions:** Grant **Contents** read and write access
-4. Click **Generate token**
-5. Copy the token immediately (you won't see it again)
+1. Click **Connect GitHub**. GitHub opens in a new tab.
+2. Review and authorize the App. The tab reports back and closes.
+3. Back in FlowState, the action you started continues.
 
-**Classic token (alternative):**
+### Choosing Repositories
 
-1. Go to GitHub Developer Settings → Personal Access Tokens → Tokens (classic)
-2. Click **Generate new token (classic)**
-3. Select scopes:
-   - `repo` (for private repositories)
-   - or `public_repo` (for public repositories only)
-4. Generate and copy the token
+FlowState only sees repositories where the App is installed. To add or remove repositories, use **Choose which repositories FlowState can access** (in the connect prompt, below the repository lists, and in **Settings → GitHub Settings**). The repository list refreshes when you're done.
 
-### Entering Your Token in FlowState
+The App can read and commit files and read issues, nothing else. It acts as you, so commits show your name, and it can never reach a repository you can't.
 
-The first time you use a GitHub feature, FlowState asks for a token:
-
-1. Paste your PAT
-2. Click **Authenticate**
-
-FlowState checks the token with GitHub (including the permissions the action needs), then stores it for your account so you aren't asked again.
-
-> **Security:** The token is stored encrypted on the FlowState server and is never sent back to your browser. All GitHub requests are made by the server on your behalf, so a script running in the page can't read the token. Remove it any time under **Settings → GitHub Settings**.
+> **Security:** FlowState's GitHub tokens expire after 8 hours and are refreshed automatically. They're stored encrypted on the FlowState server and never sent to your browser. Disconnect any time under **Settings → GitHub Settings**, or revoke the App on GitHub under **Settings → Applications**.
 
 ## The `.threat-models` Folder Convention
 
@@ -155,7 +137,7 @@ When committing, you can include additional files:
 Once threat models exist in your repository:
 
 1. Click **New** (+) → **Load from GitHub**
-2. If prompted, enter your PAT
+2. If prompted, connect GitHub
 3. Browse your repositories:
    - Select the repository
    - Select the branch
@@ -181,7 +163,8 @@ Access GitHub settings from the navbar:
 
 Options:
 - **Change domain:** Switch between GitHub.com and GitHub Enterprise
-- **Manage PAT:** See which GitHub account the stored token belongs to, add one, or remove it
+- **Connection:** See which GitHub account is connected, connect, or disconnect
+- **Repositories:** Choose which repositories FlowState can access
 - **View connected repo:** See current repository details
 
 ## Using Standard Git Commands
@@ -215,7 +198,7 @@ You don't need the GitHub integration to version control threat models:
 - More control over commits
 - Works with any git hosting platform
 - Supports advanced git workflows (rebase, squash, etc.)
-- No PAT required
+- No GitHub connection required
 
 ### Recommendation
 
@@ -276,22 +259,22 @@ Organize threat models logically:
 
 ## Troubleshooting
 
-### "Authentication failed"
-- **Cause:** Invalid, expired, or insufficient permissions on PAT
-- **Fix:** Generate a new PAT with correct scopes (Contents read/write)
+### A repository is missing from the list
+- **Cause:** The FlowState App isn't installed on it
+- **Fix:** Use **Choose which repositories FlowState can access** and add it
 
 ### "Repository not found"
-- **Cause:** PAT doesn't have access to the repository
-- **Fix:** For fine-grained tokens, ensure repository is selected in token settings
+- **Cause:** The App isn't installed on the repository, or you don't have access to it
+- **Fix:** Add the repository to the App's installation
 
 ### "Cannot commit to branch"
-- **Cause:** Branch is protected or PAT lacks write permissions
+- **Cause:** Branch is protected, or you can't push to it
 - **Fix:** Use a different branch and create a pull request
 
 ### "File not found" when loading
 - **Cause:** File is not in `.threat-models/` folder
 - **Fix:** Move the file to `.threat-models/` in your repository
 
-### "GitHub rejected the stored token"
-- **Cause:** The token expired or was revoked on GitHub
-- **Fix:** Open **Settings → GitHub Settings**, remove the token, and add a new one
+### Asked to connect again
+- **Cause:** The App's authorization was revoked on GitHub, or not used for about six months
+- **Fix:** Click **Connect GitHub** again

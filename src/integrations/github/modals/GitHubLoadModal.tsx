@@ -12,6 +12,7 @@ import {
   Folder,
 } from 'lucide-react';
 import type { GitHubApiClient } from '../githubApi';
+import { RepoAccessHint } from '../RepoAccessHint';
 import { errorMessage } from '../../../api/http';
 import type { GitHubThreatModelFile } from '@shared/api';
 import type { GitHubRepository, GitHubBranch, GitHubMetadata } from '@shared/github/types';
@@ -54,6 +55,9 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
   const [currentRepoPage, setCurrentRepoPage] = useState(1);
   const [hasMoreRepos, setHasMoreRepos] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  /** Bumped when the App's repository access changes, to reload the list. */
+  const [repoReloadKey, setRepoReloadKey] = useState(0);
+  const reloadRepositories = useCallback(() => setRepoReloadKey((k) => k + 1), []);
 
   // Filter repositories based on search query (client-side only)
   useEffect(() => {
@@ -99,7 +103,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [client, onError]);
+  }, [client, onError, repoReloadKey]);
 
   // Load branches when repository changes
   useEffect(() => {
@@ -349,6 +353,7 @@ export const GitHubLoadModal: React.FC<GitHubLoadModalProps> = ({
             {filteredRepositories.length === 0 && repositories.length > 0 && (
               <div className="no-results">No repositories match your search</div>
             )}
+            <RepoAccessHint onAccessChanged={reloadRepositories} />
           </div>
 
           {/* Branch selector */}

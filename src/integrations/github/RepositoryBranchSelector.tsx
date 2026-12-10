@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { FolderGit2, GitBranch, Search, ChevronDown, Loader2 } from 'lucide-react';
 import { GitHubApiClient } from './githubApi';
+import { RepoAccessHint } from './RepoAccessHint';
 
 export interface RepositoryBranchSelectorProps {
   apiClient: GitHubApiClient | null;
@@ -63,6 +64,12 @@ export function RepositoryBranchSelector({
       setLoadingRepos(false);
     }
   }, [apiClient, hasLoadedRepos, loadingRepos]);
+
+  // The App's repository access changed: drop the list so it loads again.
+  const reloadRepositories = useCallback(() => {
+    setHasLoadedRepos(false);
+    setRepositories([]);
+  }, []);
 
   // Load more repositories
   const handleLoadMoreRepos = useCallback(async () => {
@@ -230,6 +237,7 @@ export function RepositoryBranchSelector({
         {repositories.length > 0 && filteredRepositories.length === 0 && (
           <div className="no-results">No repositories match your search</div>
         )}
+        <RepoAccessHint onAccessChanged={reloadRepositories} />
       </div>
 
       {/* Branch selection */}
