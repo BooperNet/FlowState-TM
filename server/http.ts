@@ -83,6 +83,7 @@ export const GitHubMetadataSchema = z.object({
   path: z.string().min(1).max(1024),
   sha: z.string().max(100),
   loadedAt: z.number().int().nonnegative(),
+  pullRequest: z.number().int().positive().optional(),
 });
 
 export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);

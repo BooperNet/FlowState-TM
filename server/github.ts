@@ -7,7 +7,7 @@
  * can only ever address `/repos/{owner}/{repo}/...` on the configured domain.
  */
 import type { GitHubDomain } from '@shared/github/domains';
-import { API_BASE_URLS, isValidDomain } from '@shared/github/domains';
+import { API_BASE_URLS, isValidDomain, pullRequestUrl } from '@shared/github/domains';
 import type {
   CommitFile,
   GitHubBranch,
@@ -232,6 +232,41 @@ export class GitHubClient {
       },
     );
     return { fileSha: res.content.sha, commitSha: res.commit.sha };
+  }
+
+  /** Create `name` at the current head of `from`. Answers 409 if `name` already exists. */
+  async createBranch(owner: string, repo: string, from: string, name: string): Promise<void> {
+    assertRef(from);
+    assertRef(name);
+    const base = this.repoPath(owner, repo);
+    const head = await this.request<{ object: { sha: string } }>(`${base}/git/ref/heads/${encPath(from)}`);
+    try {
+      await this.request(`${base}/git/refs`, { method: 'POST', body: { ref: `refs/heads/${name}`, sha: head.object.sha } });
+    } catch (err) {
+      if (err instanceof GitHubApiError && err.status === 422) throw new GitHubApiError(`Branch ${name} already exists`, 409);
+      throw err;
+    }
+  }
+
+  async deleteBranch(owner: string, repo: string, name: string): Promise<void> {
+    assertRef(name);
+    await this.request(`${this.repoPath(owner, repo)}/git/refs/heads/${encPath(name)}`, { method: 'DELETE' });
+  }
+
+  async createPullRequest(
+    owner: string,
+    repo: string,
+    pr: { head: string; base: string; title: string; body: string; draft: boolean },
+  ): Promise<{ number: number; url: string }> {
+    assertRef(pr.head);
+    assertRef(pr.base);
+    const res = await this.request<{ number: number }>(`${this.repoPath(owner, repo)}/pulls`, {
+      method: 'POST',
+      body: { title: pr.title, head: pr.head, base: pr.base, body: pr.body, draft: pr.draft },
+    });
+    if (!Number.isSafeInteger(res.number) || res.number < 1) throw new GitHubApiError('GitHub returned no pull request number', 502);
+    // Built from validated parts rather than echoing GitHub's html_url.
+    return { number: res.number, url: pullRequestUrl(this.domain, owner, repo, res.number) };
   }
 
   /** Atomic multi-file commit through the Git Data API. */

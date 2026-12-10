@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Trash2, AlertCircle, Loader2, RefreshCw, Plug } from 'lucide-react';
 import type { GitHubMetadata } from '@shared/github/types';
 import type { GitHubAppInfo, GitHubCredentialInfo } from '@shared/api';
-import { GITHUB_DOMAINS, type GitHubDomain } from '@shared/github/domains';
+import { GITHUB_DOMAINS, pullRequestUrl, type GitHubDomain } from '@shared/github/domains';
 import { deleteCredential, getGitHubAppInfo, listCredentials, onGitHubConnectEvent, openGitHubConnect } from '../githubApi';
 import { errorMessage } from '../../../api/http';
 import './GitHubSettingsModal.css';
@@ -183,6 +183,20 @@ export const GitHubSettingsModal: React.FC<GitHubSettingsModalProps> = ({
                 <span className="metadata-label">Path:</span>
                 <span className="metadata-value">{githubMetadata.path}</span>
               </div>
+              {githubMetadata.pullRequest && (
+                <div className="metadata-row">
+                  <span className="metadata-label">Pull request:</span>
+                  <span className="metadata-value">
+                    <a
+                      href={pullRequestUrl(githubMetadata.domain, githubMetadata.owner, githubMetadata.repository, githubMetadata.pullRequest)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      #{githubMetadata.pullRequest} <ExternalLink size={12} />
+                    </a>
+                  </span>
+                </div>
+              )}
               <div className="metadata-row">
                 <span className="metadata-label">Loaded at:</span>
                 <span className="metadata-value">

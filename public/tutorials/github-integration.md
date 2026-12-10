@@ -7,6 +7,7 @@ Learn how to use FlowState TM's GitHub integration for version control and team 
 - Connecting FlowState to GitHub
 - Understanding the `.threat-models` folder convention
 - Committing threat models to GitHub
+- Opening pull requests for review
 - Loading threat models from GitHub
 - Using extra files (diagrams and markdown)
 - Alternative: Using standard git commands
@@ -105,6 +106,22 @@ Once you've committed a file:
 5. Click **Commit**
 
 FlowState remembers your repository, branch, and path for quick commits.
+
+### Opening a Pull Request
+
+To get changes reviewed before they reach a branch, or to save to a protected branch like `main`:
+
+1. Open the commit modal and pick the repository, the branch to merge into, and the path
+2. Check **Commit to a new branch and open a pull request**
+3. Keep or change the suggested branch name (e.g. `threat-model/api-gateway-20261210`)
+4. (Optional) Check **Open as a draft**
+5. Click **Commit & Open Pull Request**
+
+FlowState creates the branch from the latest commit of the base branch, commits your files there, and opens the pull request with your commit summary as its title and your description as its body. The modal then links to the pull request.
+
+The model now points at the new branch, so later commits go there and update the same pull request. **GitHub Settings → Current File** links to it. Once the pull request is merged, load the file from the base branch again to continue there.
+
+Pull requests are opened as you, so the same review rules apply as for any pull request you open yourself.
 
 ### Extra Files
 
@@ -269,7 +286,7 @@ Organize threat models logically:
 
 ### "Cannot commit to branch"
 - **Cause:** Branch is protected, or you can't push to it
-- **Fix:** Use a different branch and create a pull request
+- **Fix:** Check **Commit to a new branch and open a pull request** instead
 
 ### "File not found" when loading
 - **Cause:** File is not in `.threat-models/` folder

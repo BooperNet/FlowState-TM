@@ -93,12 +93,29 @@ export interface GitHubCommitRequest {
   baseVersion: number;
   /** Extra files committed atomically with the YAML (diagram PNG, markdown). */
   attachments?: CommitFile[];
+  /**
+   * Commit to a new branch made from `branch` instead, then open a pull
+   * request from it into `branch`.
+   */
+  pullRequest?: GitHubPullRequestRequest;
+}
+
+export interface GitHubPullRequestRequest {
+  /** New branch to create; must not exist yet. */
+  branch: string;
+  title: string;
+  body?: string;
+  draft?: boolean;
 }
 
 export interface GitHubCommitResponse {
   model: UpdateModelResponse & { github: GitHubMetadata };
   commitSha: string;
   fileCount: number;
+  /** The pull request that was opened, when one was asked for. */
+  pullRequest?: { number: number; url: string };
+  /** Set when the commit worked but opening the pull request failed. */
+  pullRequestError?: string;
 }
 
 export interface ControlSyncResult {

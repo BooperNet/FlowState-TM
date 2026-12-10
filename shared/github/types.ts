@@ -18,6 +18,8 @@ export interface GitHubMetadata {
   path: string;
   sha: string; // File SHA for conflict detection
   loadedAt: number; // Timestamp when loaded from GitHub
+  /** Pull request FlowState opened from `branch`, if any. */
+  pullRequest?: number;
 }
 
 /**
