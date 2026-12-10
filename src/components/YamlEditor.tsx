@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useImperativeHandle, forwardRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useImperativeHandle, forwardRef, useEffect, useMemo } from 'react';
 // The light build plus only YAML: the default export bundles every highlight.js language (~850 kB).
 import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/light';
 import yamlLanguage from 'react-syntax-highlighter/dist/esm/languages/hljs/yaml';
@@ -8,6 +8,8 @@ import type { ThreatModel } from '../types/threatModel';
 import { parseYaml } from '../utils/yamlParser';
 import { regenerateAllRefs } from '../utils/refGenerators';
 import './YamlEditor.css';
+import { useChangeMarks, changeMarkClass } from '../contexts/ChangeMarksContext';
+import { yamlChangeLines } from '../utils/yamlChangeLines';
 
 // Dark mode theme matching VS Code
 const darkYamlTheme: { [key: string]: React.CSSProperties } = {
@@ -246,6 +248,9 @@ const YamlEditor = forwardRef<YamlEditorRef, YamlEditorProps>(({ initialContent,
 
   // Calculate line numbers
   const lineCount = yamlContent.split('\n').length;
+  // Gutter marks for pending assistant changes.
+  const changeMarks = useChangeMarks();
+  const changedLines = useMemo(() => yamlChangeLines(yamlContent, changeMarks), [yamlContent, changeMarks]);
   const lineNumbers = Array.from({ length: lineCount }, (_, i) => i + 1);
 
   return (
@@ -295,7 +300,7 @@ const YamlEditor = forwardRef<YamlEditorRef, YamlEditorProps>(({ initialContent,
       <div className="yaml-editor-container">
         <div className="yaml-editor-line-numbers" ref={lineNumbersRef}>
           {lineNumbers.map((num) => (
-            <div key={num} className="yaml-editor-line-number">{num}</div>
+            <div key={num} className={`yaml-editor-line-number ${changeMarkClass(changedLines.get(num - 1))}`}>{num}</div>
           ))}
         </div>
         <div className="yaml-editor-highlight-wrapper">

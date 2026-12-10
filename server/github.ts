@@ -205,6 +205,24 @@ export class GitHubClient {
       .map((e) => ({ name: e.path.slice(e.path.lastIndexOf('/') + 1), path: e.path, sha: e.sha, size: e.size ?? 0 }));
   }
 
+  /** Every file and directory at `ref`, from one recursive tree request. */
+  async listTree(
+    owner: string,
+    repo: string,
+    ref: string,
+  ): Promise<{ entries: Array<{ path: string; type: 'blob' | 'tree'; size?: number }>; truncated: boolean }> {
+    assertRef(ref);
+    const tree = await this.request<{ tree: Array<{ path: string; type: string; size?: number }>; truncated: boolean }>(
+      `${this.repoPath(owner, repo)}/git/trees/${enc(ref)}?recursive=1`,
+    );
+    return {
+      entries: tree.tree
+        .filter((e) => e.type === 'blob' || e.type === 'tree')
+        .map((e) => ({ path: e.path, type: e.type as 'blob' | 'tree', size: e.size })),
+      truncated: tree.truncated,
+    };
+  }
+
   async getLatestCommitDate(owner: string, repo: string, path: string, branch: string): Promise<string | null> {
     assertPath(path);
     assertRef(branch);

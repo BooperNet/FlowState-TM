@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo, Suspense, lazy } from 'react';
-import { Shapes } from 'lucide-react';
+import { Shapes, Sparkles } from 'lucide-react';
 
 import '@xyflow/react/dist/style.css';
 import '../App.css';
@@ -23,6 +23,8 @@ import { hasYamlComments } from '../utils/yamlParser';
 const YamlEditor = lazy(() => import('./YamlEditor'));
 // Tutorials pull in the markdown pipeline; load it only when the tab is opened.
 const TutorialPanel = lazy(() => import('./tutorials/TutorialPanel'));
+// The chat pulls in the markdown pipeline too.
+const AssistantPanel = lazy(() => import('./assistant/AssistantPanel'));
 import { CanvasPanel } from './canvas/CanvasPanel';
 import type { CanvasPanelHandle } from './canvas/CanvasPanel';
 import { Navbar } from './navbar/Navbar';
@@ -41,6 +43,9 @@ import { duplicateModel, createModel } from '../api/models';
 import { errorMessage } from '../api/http';
 import { initialDarkMode } from '../App';
 import type { ThreatModel } from '../types/threatModel';
+import { usePendingChanges } from '../hooks/usePendingChanges';
+import { useAssistant } from '../hooks/useAssistant';
+import { ChangeMarksContext } from '../contexts/ChangeMarksContext';
 
 export interface ThreatModelEditorProps {
   /** The server model to edit. The editor is keyed by its id. */
@@ -320,6 +325,26 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
     pendingFitViewRef,
   });
 
+  // Assistant: proposals are applied as pending changes the other tabs highlight.
+  const pendingChanges = usePendingChanges({
+    threatModel,
+    threatModelRef,
+    applyModel: loadFromYamlUpdate,
+    recordState,
+    showToast,
+  });
+  const yamlContentRef = useRef(yamlContent);
+  yamlContentRef.current = yamlContent;
+  const assistant = useAssistant({
+    modelId: model.id,
+    snapshot: useCallback(
+      () => (threatModelRef.current ? { yaml: yamlContentRef.current, model: threatModelRef.current } : null),
+      [threatModelRef],
+    ),
+    onProposal: pendingChanges.applyProposal,
+  });
+  const clearPendingChanges = pendingChanges.accept;
+
   // Load the model once on mount (the editor is re-mounted per model id).
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadedRef = useRef(false);
@@ -348,6 +373,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
 
   /** Adopt a newer server version (another tab saved, or the user chose it in a conflict). */
   reloadRef.current = (current: ModelDetail) => {
+    clearPendingChanges();
     persistence.markSynced(current);
     setGitHubMetadata(current.github);
     loadFromContent(current.content);
@@ -430,6 +456,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
       void persistence.overwriteServer(current.version);
     },
     loadServer: (current: ModelDetail) => {
+      clearPendingChanges();
       persistence.markSynced(current);
       setGitHubMetadata(current.github);
       loadFromContent(current.content);
@@ -443,7 +470,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
         showToast(`Failed to save a copy: ${errorMessage(err)}`, 'error');
       }
     },
-  }), [persistence, setGitHubMetadata, loadFromContent, yamlContent, githubMetadata, openModel, showToast]);
+  }), [persistence, setGitHubMetadata, loadFromContent, yamlContent, githubMetadata, openModel, showToast, clearPendingChanges]);
 
   // Bundle all table manipulation callbacks into a single object to keep the JSX clean.
   // useMemo ensures the object identity is stable unless a callback reference actually changes.
@@ -520,6 +547,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
   }
 
   return (
+    <ChangeMarksContext.Provider value={pendingChanges.marks}>
     <div className={`app-container ${isSelecting ? 'selecting' : ''}`}>
       <Navbar
         isDarkMode={isDarkMode}
@@ -554,6 +582,7 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
           const isFirstTables = tab.view === 'tables' && tabs.findIndex(t => t.view === 'tables') === i;
           const isFirstYaml = tab.view === 'yaml' && tabs.findIndex(t => t.view === 'yaml') === i;
           const isFirstCanvas = tab.view === 'canvas' && tabs.findIndex(t => t.view === 'canvas') === i;
+          const isFirstAssistant = tab.view === 'assistant' && tabs.findIndex(t => t.view === 'assistant') === i;
 
           return (
             <React.Fragment key={tab.id}>
@@ -664,6 +693,19 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
                   </div>
                 )}
 
+                {/* Assistant view (one live instance; duplicates show a placeholder) */}
+                {tab.view === 'assistant' && isFirstAssistant && (
+                  <Suspense fallback={null}>
+                    <AssistantPanel assistant={assistant} pending={pendingChanges} />
+                  </Suspense>
+                )}
+                {tab.view === 'assistant' && !isFirstAssistant && (
+                  <div className="tab-panel-canvas-placeholder">
+                    <Sparkles size={16} />
+                    <span>The assistant is shown in another tab</span>
+                  </div>
+                )}
+
                 {/* Tutorials view */}
                 {tab.view === 'tutorials' && (
                   <Suspense fallback={null}>
@@ -736,5 +778,6 @@ export default function ThreatModelEditor({ model }: ThreatModelEditorProps): Re
         threatModel={threatModel}
       />
     </div>
+    </ChangeMarksContext.Provider>
   );
 }

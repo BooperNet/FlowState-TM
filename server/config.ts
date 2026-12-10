@@ -18,6 +18,13 @@ export interface GitHubAppConfig {
   redirectUri: string | null;
 }
 
+/** Claude API access for the assistant tab. Null when no API key is set: the tab then says so. */
+export interface AssistantConfig {
+  apiKey: string;
+  model: string;
+  effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+}
+
 export interface Config {
   host: string;
   port: number;
@@ -30,6 +37,7 @@ export interface Config {
    */
   secretKey: Buffer | null;
   githubApp: GitHubAppConfig | null;
+  assistant: AssistantConfig | null;
   /** Built web client. Null disables static serving (API-only, e.g. `vite dev`). */
   webRoot: string | null;
   logLevel: string;
@@ -68,6 +76,18 @@ function loadGitHubApp(env: NodeJS.ProcessEnv): GitHubAppConfig | null {
   return { clientId, clientSecret, slug, redirectUri };
 }
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+function loadAssistant(env: NodeJS.ProcessEnv): AssistantConfig | null {
+  const apiKey = fromEnvOrFile(env, 'ANTHROPIC_API_KEY');
+  if (!apiKey) return null;
+  const model = env.ASSISTANT_MODEL?.trim() || 'claude-opus-5-5';
+  if (!/^[a-z0-9.-]{1,100}$/.test(model)) throw new Error('ASSISTANT_MODEL must be a Claude model id');
+  const effort = (env.ASSISTANT_EFFORT?.trim() || 'medium') as AssistantConfig['effort'];
+  if (!EFFORTS.includes(effort)) throw new Error(`ASSISTANT_EFFORT must be one of ${EFFORTS.join(', ')}`);
+  return { apiKey, model, effort };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const host = env.HOST ?? '0.0.0.0';
   const mode = env.AUTH_MODE ?? 'access';
@@ -102,6 +122,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!secret && auth.mode === 'access') throw new Error('missing required env SECRET_KEY');
 
   const githubApp = loadGitHubApp(env);
+  const assistant = loadAssistant(env);
 
   const webRoot = env.WEB_ROOT === '' ? null : resolve(env.WEB_ROOT ?? 'dist/web');
 
@@ -112,6 +133,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir: resolve(env.DATA_DIR ?? '.data'),
     secretKey: secret ? parseSecretKey(secret) : null,
     githubApp,
+    assistant,
     webRoot,
     logLevel: env.LOG_LEVEL ?? 'info',
   };

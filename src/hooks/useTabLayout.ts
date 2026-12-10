@@ -1,8 +1,8 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 
-export type TabView = 'tables' | 'yaml' | 'canvas' | 'tutorials';
+export type TabView = 'tables' | 'yaml' | 'canvas' | 'assistant' | 'tutorials';
 
-const ALL_VIEWS: TabView[] = ['tables', 'canvas', 'yaml', 'tutorials'];
+const ALL_VIEWS: TabView[] = ['tables', 'canvas', 'yaml', 'assistant', 'tutorials'];
 
 export interface Tab {
   id: string;
@@ -47,7 +47,7 @@ function loadLayout(): TabLayout {
         Array.isArray(parsed.tabWidths) &&
         parsed.tabs.length === parsed.tabWidths.length &&
         parsed.tabs.every(
-          (t) => t.id && ['tables', 'yaml', 'canvas', 'tutorials'].includes(t.view)
+          (t) => t.id && ALL_VIEWS.includes(t.view)
         )
       ) {
         // Re-seed nextTabId to avoid collisions

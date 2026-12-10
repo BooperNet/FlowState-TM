@@ -55,6 +55,23 @@ const MIGRATIONS: string[] = [
     created_at  INTEGER NOT NULL
   ) STRICT;
   `,
+  // Assistant conversations, one thread per model at a time. `messages` is
+  // the Claude API transcript (replayed unchanged); `items` is what the chat shows.
+  `
+  CREATE TABLE assistant_conversations (
+    id          TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,
+    model_id    TEXT NOT NULL REFERENCES models (id) ON DELETE CASCADE,
+    messages    TEXT NOT NULL,
+    items       TEXT NOT NULL,
+    grants      TEXT NOT NULL,
+    pending     TEXT,
+    model_hash  TEXT,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX assistant_conversations_model ON assistant_conversations (owner, model_id, updated_at DESC);
+  `,
 ];
 
 export type Db = DatabaseSync;

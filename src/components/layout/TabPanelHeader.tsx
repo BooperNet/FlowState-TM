@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Table2, Code2, Shapes, BookOpen, X, Plus, ChevronDown, GripVertical } from 'lucide-react';
+import { Table2, Code2, Shapes, BookOpen, Sparkles, X, Plus, ChevronDown, GripVertical } from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import type { Tab, TabView } from '../../hooks/useTabLayout';
 import './TabPanelHeader.css';
@@ -17,6 +17,7 @@ const VIEW_OPTIONS: { view: TabView; label: string; icon: React.ReactNode }[] = 
   { view: 'tables', label: 'Tables', icon: <Table2 size={14} /> },
   { view: 'canvas', label: 'Canvas', icon: <Shapes size={14} /> },
   { view: 'yaml', label: 'YAML', icon: <Code2 size={14} /> },
+  { view: 'assistant', label: 'Assistant', icon: <Sparkles size={14} /> },
   { view: 'tutorials', label: 'Tutorials', icon: <BookOpen size={14} /> },
 ];
 
@@ -28,6 +29,8 @@ function getViewIcon(view: TabView, size = 14): React.ReactNode {
       return <Code2 size={size} />;
     case 'canvas':
       return <Shapes size={size} />;
+    case 'assistant':
+      return <Sparkles size={size} />;
     case 'tutorials':
       return <BookOpen size={size} />;
   }
@@ -41,6 +44,8 @@ function getViewLabel(view: TabView): string {
       return 'YAML';
     case 'canvas':
       return 'Canvas';
+    case 'assistant':
+      return 'Assistant';
     case 'tutorials':
       return 'Tutorials';
   }

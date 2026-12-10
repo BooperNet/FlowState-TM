@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, forwardRef, useImperativeHandle, memo } from 'react';
+import React, { useCallback, useEffect, useMemo, forwardRef, useImperativeHandle, memo } from 'react';
 // @ts-ignore - @xyflow/react has type declaration issues but works at runtime
 import { ReactFlow, Background, Controls, SelectionMode } from '@xyflow/react';
 
@@ -18,6 +18,8 @@ import { useCanvasClipboard } from '../../hooks/useCanvasClipboard';
 import { isComponentInsideBoundary } from '../../utils/geometryHelpers';
 import type { ThreatModel, ComponentType, ComponentColor, Direction } from '../../types/threatModel';
 import type { ToastType } from '../../contexts/ToastContext';
+import { useChangeMarks, changeMarkClass } from '../../contexts/ChangeMarksContext';
+import { changeKey } from '@shared/assistant/diff';
 
 const nodeTypes = {
   threatModelNode: ThreatModelNode,
@@ -231,6 +233,25 @@ export const CanvasPanel = memo(forwardRef<CanvasPanelHandle, CanvasPanelProps>(
   }, [creationState.phase, onCreationPhaseChange]);
 
   // --- Selection wrappers ---
+
+  // Pending assistant changes: highlighted through class names at render
+  // time only, so they never end up in canvas state or undo history.
+  const changeMarks = useChangeMarks();
+  const markedNodes = useMemo(() => {
+    if (changeMarks.size === 0) return nodes;
+    return nodes.map((n) => {
+      const target = n.type === 'boundaryNode' ? 'boundaries' : 'components';
+      const cls = changeMarkClass(changeMarks.get(changeKey(target, n.id)));
+      return cls ? { ...n, className: [n.className, cls].filter(Boolean).join(' ') } : n;
+    });
+  }, [nodes, changeMarks]);
+  const markedEdges = useMemo(() => {
+    if (changeMarks.size === 0) return edges;
+    return edges.map((e) => {
+      const cls = changeMarkClass(changeMarks.get(changeKey('data_flows', e.id)));
+      return cls ? { ...e, className: [e.className, cls].filter(Boolean).join(' ') } : e;
+    });
+  }, [edges, changeMarks]);
 
   const onSelectionDragStart = useCallback((event: any, nodes: any[]) => {
     setIsSelecting(true);
@@ -447,8 +468,8 @@ export const CanvasPanel = memo(forwardRef<CanvasPanelHandle, CanvasPanelProps>(
           show={creationState.phase !== 'idle' || reconnectionState.phase !== 'idle'}
         />
         <ReactFlow
-          nodes={nodes}
-          edges={edges}
+          nodes={markedNodes}
+          edges={markedEdges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
