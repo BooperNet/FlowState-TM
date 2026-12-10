@@ -63,6 +63,57 @@ describe('assistant model tools', () => {
     expect(cache.y).toBe(140);
     expect(m.boundaries[0].height).toBeGreaterThanOrEqual(140 + 80 + 40 + 40);
   });
+
+  it('keeps coordinates Claude gives and grows fixed boundary boxes around them', () => {
+    const m = base();
+    m.boundaries = [{ ref: 'dmz', name: 'DMZ', components: ['web'], x: -40, y: -40, width: 220, height: 160 }];
+    runModelTool(m, 'upsert_component', { name: 'Proxy', component_type: 'internal', x: -300, y: 0 });
+    runModelTool(m, 'upsert_boundary', { ref: 'dmz', components: ['web', 'proxy'] });
+    runModelTool(m, 'upsert_boundary', { name: 'Zone', x: 0, y: 500, width: 300, height: 200 });
+    placeNewComponents(m);
+    const proxy = m.components.find((c) => c.ref === 'proxy');
+    expect([proxy?.x, proxy?.y]).toEqual([-300, 0]);
+    expect(m.boundaries[0]).toMatchObject({ x: -340, y: -40, width: 520, height: 160 });
+    expect(m.boundaries[1]).toMatchObject({ x: 0, y: 500, width: 300, height: 200 });
+    expect(() => runModelTool(m, 'upsert_component', { ref: 'proxy', x: Number.NaN })).toThrow(ToolInputError);
+    expect(() => runModelTool(m, 'upsert_boundary', { ref: 'zone', width: 0 })).toThrow(ToolInputError);
+  });
+
+  it('attaches flows to the facing sides and spreads flows that share a side', () => {
+    const m = base();
+    const at = (name: string, x: number, y: number) => runModelTool(m, 'upsert_component', { name, component_type: 'internal', x, y });
+    at('Hub', 0, 400);
+    at('East A', 400, 300);
+    at('East B', 400, 500);
+    at('South', 0, 700);
+    const flow = (source: string, destination: string, extra = {}) => runModelTool(m, 'upsert_data_flow', { source, destination, ...extra });
+    flow('hub', 'east-b');
+    flow('hub', 'east-a');
+    flow('hub', 'south');
+    flow('south', 'east-b', { source_point: 'top-3', destination_point: 'left-1' });
+    placeNewComponents(m);
+    const points = (s: string, d: string) => {
+      const f = m.data_flows?.find((x) => x.source === s && x.destination === d);
+      return [f?.source_point, f?.destination_point];
+    };
+    expect(points('hub', 'east-a')).toEqual(['right-1', 'left-2']);
+    expect(points('hub', 'east-b')).toEqual(['right-3', 'left-2']);
+    expect(points('hub', 'south')).toEqual(['bottom-2', 'top-2']);
+    expect(points('south', 'east-b')).toEqual(['top-3', 'left-1']); // Claude's choice is kept
+  });
+
+  it('re-picks points for flows on a component Claude moved', () => {
+    const before = base();
+    runModelTool(before, 'upsert_component', { name: 'Api', component_type: 'internal', x: 400, y: 0 });
+    runModelTool(before, 'upsert_data_flow', { source: 'web', destination: 'api' });
+    placeNewComponents(before);
+    expect(before.data_flows?.at(-1)?.source_point).toBe('right-2');
+    const after = structuredClone(before);
+    runModelTool(after, 'upsert_component', { ref: 'api', x: 0, y: 400 });
+    placeNewComponents(after, before);
+    const f = after.data_flows?.at(-1);
+    expect([f?.source_point, f?.destination_point]).toEqual(['bottom-2', 'top-2']);
+  });
 });
 
 describe('model diffs', () => {
@@ -135,5 +186,25 @@ describe('model diffs', () => {
     expect(model.controls![1].description).toBe('Proposed');
     expect(model.components.map((c) => [c.ref, c.x])).toEqual([['web', 300], ['cache', 0]]);
     expect(model.boundaries![0].height).toBe(to.boundaries![0].height); // grown to fit the new component
+  });
+
+  it('carries connection points picked for existing flows, unless the user set them during the turn', () => {
+    const from = base();
+    runModelTool(from, 'upsert_component', { name: 'Api', component_type: 'internal', x: 400, y: 0 });
+    runModelTool(from, 'upsert_component', { name: 'Db', component_type: 'data_store', x: 0, y: 400 });
+    runModelTool(from, 'upsert_data_flow', { source: 'web', destination: 'api' });
+    runModelTool(from, 'upsert_data_flow', { source: 'web', destination: 'db' });
+    const to = structuredClone(from);
+    runModelTool(to, 'upsert_threat', { name: 'Something' });
+    placeNewComponents(to, from);
+
+    const live = structuredClone(from);
+    live.data_flows![1].source_point = 'left-1'; // the user attached web->db by hand meanwhile
+
+    const { model } = applyProposal(live, from, to);
+    expect(model.data_flows!.map((f) => [f.ref, f.source_point, f.destination_point])).toEqual([
+      ['web->api', 'right-2', 'left-2'],
+      ['web->db', 'left-1', undefined],
+    ]);
   });
 });

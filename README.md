@@ -50,6 +50,7 @@ Define threat models in human-readable YAML format with a clear schema for:
 A chat tab backed by Claude. It reads the current model, and edits it with tools rather than by writing YAML:
 - **Pending changes**: everything the assistant changes in a reply is applied as one proposal and highlighted in the Tables, Canvas and YAML tabs (green added, amber changed, violet when you edited it afterwards). Accept or revert each change, or all at once. Reverting never overwrites an edit you made in the meantime, and changes you make while it is working are kept.
 - **Repository context**: the assistant can ask to read a GitHub repository where the FlowState App is installed. You see the repository and its reason and allow or deny it; access is read-only and lasts for that conversation.
+- **Diagram layout**: the assistant gives new components canvas positions, as a starting point you tidy up. Components it leaves without a position go below the diagram (or inside their boundary), fixed boundary boxes grow to hold their components, and data flows without connection points attach to the sides of their components that face each other.
 - Conversations are stored per model on the server. Undo/redo covers applied proposals.
 
 ### 📥 Export Options
