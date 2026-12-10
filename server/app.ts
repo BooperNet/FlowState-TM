@@ -11,15 +11,20 @@ import { registerModelRoutes } from './routes/models.ts';
 import { registerGitHubRoutes } from './routes/github.ts';
 import type { FetchFn } from './github.ts';
 import { GitHubAppAuth } from './githubApp.ts';
+import Anthropic from '@anthropic-ai/sdk';
+import { registerAssistantRoutes } from './routes/assistant.ts';
+import type { AssistantSettings, MessagesClient } from './assistant/agent.ts';
 import type { MeResponse } from '@shared/api';
 
 export interface AppDeps {
-  cfg: Pick<Config, 'webRoot' | 'logLevel'> & Partial<Pick<Config, 'githubApp'>>;
+  cfg: Pick<Config, 'webRoot' | 'logLevel'> & Partial<Pick<Config, 'githubApp' | 'assistant'>>;
   db: Db;
   secretKey: Buffer;
   authenticate: Authenticator;
   /** Injected in tests to stub GitHub. */
   fetchFn?: FetchFn;
+  /** Injected in tests to script Claude's replies. */
+  messagesClient?: MessagesClient;
   /** Requests per user per minute (default 600: autosave is at most ~1/s). */
   rateLimitPerMinute?: number;
   /** Rate-limit bucket for a request; tests override it. */
@@ -43,6 +48,13 @@ const CSP = [
   "form-action 'self'",
 ].join('; ');
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': CSP,
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
@@ -65,6 +77,16 @@ function accessRateLimitKey(req: FastifyRequest): string {
   return `ip:${req.ip}`;
 }
 
+/** The Claude client and settings, or null when no API key is configured. */
+function assistantFor(deps: AppDeps): { client: MessagesClient; settings: AssistantSettings } | null {
+  const cfg = deps.cfg.assistant;
+  if (!cfg && !deps.messagesClient) return null;
+  const settings: AssistantSettings = { model: cfg?.model ?? 'claude-opus-5-5', effort: cfg?.effort ?? 'medium' };
+  if (deps.messagesClient) return { client: deps.messagesClient, settings };
+  const sdk = new Anthropic({ apiKey: cfg!.apiKey });
+  return { client: { create: (params, options) => sdk.beta.messages.create(params, options) }, settings };
+}
+
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     // Never log headers: they carry the Access JWT.
@@ -81,10 +103,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorateRequest('userEmail', '');
 
   app.addHook('onSend', async (req, reply) => {
-    reply.header('Content-Security-Policy', CSP);
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'same-origin');
-    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.headers(SECURITY_HEADERS);
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
   });
 
@@ -132,6 +151,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerModelRoutes(app, models, shares);
   const appAuth = new GitHubAppAuth(deps.cfg.githubApp ?? null, credentials, deps.fetchFn);
   registerGitHubRoutes(app, models, credentials, appAuth, deps.fetchFn);
+
+  registerAssistantRoutes(app, {
+    db: deps.db,
+    models,
+    credentials,
+    appAuth,
+    fetchFn: deps.fetchFn ?? fetch,
+    assistant: assistantFor(deps),
+    securityHeaders: SECURITY_HEADERS,
+  });
 
   const webRoot = deps.cfg.webRoot;
   if (webRoot) {

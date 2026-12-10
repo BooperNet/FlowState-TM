@@ -28,6 +28,7 @@ Create and edit Threat Models using three main views. Changes made in one view w
 - **🎨 Diagram View**: Easily create and edit Data-Flow-Diagrams (leveraging the [React Flow](https://reactflow.dev/) library)
 - **📊 Tables View**: Structured data in editable tables
 - **📝 YAML View**: Direct source code editing
+- **✨ Assistant**: Chat with Claude about the model (see below)
   
 ### YAML-Based Format
 Define threat models in human-readable YAML format with a clear schema for:
@@ -44,6 +45,12 @@ Define threat models in human-readable YAML format with a clear schema for:
 - **Share links**: a link to a snapshot that gives whoever opens it their own copy
 - **GitHub**: load from and commit to `.threat-models/` in your repositories (directly or through a new branch and pull request), and sync control statuses from linked issues. You connect through the FlowState GitHub App: no tokens to create, and the short-lived tokens stay encrypted on the server.
 - **Templates**: start from pre-built examples
+
+### ✨ Assistant
+A chat tab backed by Claude. It reads the current model, and edits it with tools rather than by writing YAML:
+- **Pending changes**: everything the assistant changes in a reply is applied as one proposal and highlighted in the Tables, Canvas and YAML tabs (green added, amber changed, violet when you edited it afterwards). Accept or revert each change, or all at once. Reverting never overwrites an edit you made in the meantime, and changes you make while it is working are kept.
+- **Repository context**: the assistant can ask to read a GitHub repository where the FlowState App is installed. You see the repository and its reason and allow or deny it; access is read-only and lasts for that conversation.
+- Conversations are stored per model on the server. Undo/redo covers applied proposals.
 
 ### 📥 Export Options
 - Download modified threat models as YAML files
@@ -128,6 +135,7 @@ This fork adds a backend to what was originally a frontend-only app.
 - **Identity**: the server sits behind Cloudflare Access and verifies the `Cf-Access-Jwt-Assertion` JWT (issuer, audience, email allowlist). Every model and GitHub connection is scoped to the verified email.
 - **Models**: stored in SQLite with a version number. Saves send the version they were based on; a stale save gets `409` and the editor offers keep mine / load newer / save a copy.
 - **GitHub**: a GitHub App's user authorization (OAuth web flow with PKCE, `state` bound to the signed-in user). The server stores the 8-hour access token and the refresh token encrypted (AES-256-GCM, bound to user and domain), refreshes them, and only uses them server-side. GitHub limits them to the App's permissions and the repositories it's installed on. The browser calls `/api/github/...`; owner, repo, path, and ref are validated before they reach a GitHub URL.
+- **Assistant**: `POST /api/models/:id/assistant/turn` streams server-sent events. The server runs the tool loop against the Claude Messages API (`server/assistant/`): edit tools change a copy of the model the browser sent, are validated against the schema and the model's refs after each call, and end the turn as a proposal; the stored model is never written. The browser merges the proposal per entry (`shared/assistant/diff.ts`). GitHub tools only make GET requests, and only for repositories the user allowed in that conversation; `request_repo_access` pauses the turn until the user answers. Repository and model text is treated as data in the system prompt.
 - **Sharing**: `POST /api/models/:id/shares` stores a snapshot; `/s/<token>` copies it into the visitor's models.
 - **Security headers**: strict CSP without `unsafe-eval` (the JSON Schema validator is precompiled), `frame-ancestors 'none'`, and a custom-header CSRF check on every write.
 
@@ -161,6 +169,9 @@ After editing `threat_model.schema.json`, run `npm run generate:validator`; a te
 | `GITHUB_APP_CLIENT_SECRET` / `_FILE` | | GitHub App client secret |
 | `GITHUB_APP_SLUG` | | The App's slug (`github.com/apps/<slug>`), for the install link |
 | `GITHUB_APP_REDIRECT_URI` | | Optional. Defaults to the App's first callback URL; set it when running on another host (e.g. `http://127.0.0.1:5173/api/github/callback` in dev) |
+| `ANTHROPIC_API_KEY` / `_FILE` | | Claude API key for the assistant tab. Without it the tab says the assistant isn't set up |
+| `ASSISTANT_MODEL` | `claude-opus-5-5` | Claude model the assistant uses |
+| `ASSISTANT_EFFORT` | `medium` | Effort level: `low`, `medium`, `high`, `xhigh` or `max` |
 | `DATA_DIR` | `.data` | SQLite database location |
 | `WEB_ROOT` | `dist/web` | Built client; empty for API only |
 | `HOST` / `PORT` | `0.0.0.0` / `8080` | Listen address |

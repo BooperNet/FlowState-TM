@@ -4,6 +4,8 @@ import EditableTextarea from './EditableTextarea';
 import EditableDirectionCell from './EditableDirectionCell';
 import type { ThreatModel, Direction } from '../../types/threatModel';
 import { isDataFlowLabelPlaceholder, isBoundaryNamePlaceholder } from '../../utils/refGenerators';
+import { useChangeMarks, changeMarkClass } from '../../contexts/ChangeMarksContext';
+import { changeKey } from '@shared/assistant/diff';
 
 /**
  * Collapsible Architecture Section containing Boundaries and Data Flows
@@ -36,6 +38,7 @@ const ArchitectureSection = React.memo(forwardRef<ArchitectureSectionRef, Archit
   onNavigateToNextTable,
 }, ref): React.JSX.Element | null {
   const [isExpanded, setIsExpanded] = useState(false);
+  const changeMarks = useChangeMarks();
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   const hasContent = 
@@ -316,7 +319,7 @@ const ArchitectureSection = React.memo(forwardRef<ArchitectureSectionRef, Archit
                 </thead>
                 <tbody>
                   {threatModel.boundaries.map((boundary) => (
-                    <tr key={boundary.ref}>
+                    <tr key={boundary.ref} className={changeMarkClass(changeMarks.get(changeKey('boundaries', boundary.ref)))}>
                       <td ref={(el) => { if (el) cellRefs.current.set(`boundary-${boundary.ref}-name`, el); }}>
                         <EditableCell
                           value={boundary.name}
@@ -394,7 +397,7 @@ const ArchitectureSection = React.memo(forwardRef<ArchitectureSectionRef, Archit
                     const destComp = threatModel.components.find(c => c.ref === flow.destination);
                     
                     return (
-                      <tr key={flow.ref}>
+                      <tr key={flow.ref} className={changeMarkClass(changeMarks.get(changeKey('data_flows', flow.ref)))}>
                         <td>{sourceComp?.name || flow.source}</td>
                         <td>{destComp?.name || flow.destination}</td>
                         <td ref={(el) => { if (el) cellRefs.current.set(`dataflow-${flow.ref}-direction`, el); }}>

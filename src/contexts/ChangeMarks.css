@@ -1,0 +1,56 @@
+/* Highlights for pending assistant changes, shared by the Tables, Canvas and YAML tabs. */
+:root {
+  --ai-added: #16a34a;
+  --ai-added-bg: rgba(22, 163, 74, 0.12);
+  --ai-changed: #d97706;
+  --ai-changed-bg: rgba(217, 119, 6, 0.13);
+  --ai-removed: #dc2626;
+  --ai-removed-bg: rgba(220, 38, 38, 0.1);
+  --ai-edited: #7c3aed;
+  --ai-edited-bg: rgba(124, 58, 237, 0.12);
+}
+
+[data-theme="dark"] {
+  --ai-added: #4ade80;
+  --ai-added-bg: rgba(74, 222, 128, 0.14);
+  --ai-changed: #fbbf24;
+  --ai-changed-bg: rgba(251, 191, 36, 0.14);
+  --ai-removed: #f87171;
+  --ai-removed-bg: rgba(248, 113, 113, 0.14);
+  --ai-edited: #a78bfa;
+  --ai-edited-bg: rgba(167, 139, 250, 0.16);
+}
+
+.ai-change--added { --ai-color: var(--ai-added); --ai-bg: var(--ai-added-bg); }
+.ai-change--changed { --ai-color: var(--ai-changed); --ai-bg: var(--ai-changed-bg); }
+.ai-change--removed { --ai-color: var(--ai-removed); --ai-bg: var(--ai-removed-bg); }
+.ai-change--edited { --ai-color: var(--ai-edited); --ai-bg: var(--ai-edited-bg); }
+
+/* Tables: tinted row with a bar on the left edge. */
+tr.ai-change > td {
+  background-color: var(--ai-bg);
+}
+tr.ai-change > td:first-child {
+  box-shadow: inset 3px 0 0 var(--ai-color);
+}
+
+/* Canvas */
+.react-flow__node.ai-change .threat-node {
+  outline: 3px solid var(--ai-color);
+  outline-offset: 3px;
+}
+.react-flow__node.ai-change .boundary-node {
+  outline: 3px dashed var(--ai-color);
+  outline-offset: 2px;
+}
+.react-flow__edge.ai-change .react-flow__edge-path {
+  stroke: var(--ai-color) !important;
+  stroke-width: 3px !important;
+}
+
+/* YAML: a bar in the line-number gutter. */
+.yaml-editor-line-number.ai-change {
+  background-color: var(--ai-bg);
+  box-shadow: inset -3px 0 0 var(--ai-color);
+  color: var(--ai-color);
+}

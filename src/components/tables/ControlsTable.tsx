@@ -11,6 +11,8 @@ import type { ThreatModel, ControlStatus } from '../../types/threatModel';
 import type { GitHubMetadata } from '@shared/github/types';
 import { Info } from 'lucide-react';
 import { isControlNamePlaceholder } from '../../utils/refGenerators';
+import { useChangeMarks, changeMarkClass } from '../../contexts/ChangeMarksContext';
+import { changeKey } from '@shared/assistant/diff';
 
 interface ControlsTableProps {
   threatModel: ThreatModel | null;
@@ -50,6 +52,7 @@ const ControlsTable = React.memo(forwardRef<ControlsTableRef, ControlsTableProps
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
   const shouldFocusNewControl = useRef(false);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const changeMarks = useChangeMarks();
 
   const controls = threatModel?.controls || [];
 
@@ -228,7 +231,7 @@ const ControlsTable = React.memo(forwardRef<ControlsTableRef, ControlsTableProps
             >
               <tbody>
                 {controls.map((control) => (
-                  <SortableTableRow key={control.ref} id={control.ref}>
+                  <SortableTableRow key={control.ref} id={control.ref} className={changeMarkClass(changeMarks.get(changeKey('controls', control.ref)))}>
                 <td>
                   <div
                     ref={(el: HTMLDivElement | null) => {

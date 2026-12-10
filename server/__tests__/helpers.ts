@@ -4,6 +4,7 @@ import { buildApp } from '../app.ts';
 import { openDb, type Db } from '../db.ts';
 import type { FetchFn } from '../github.ts';
 import type { GitHubAppConfig } from '../config.ts';
+import type { MessagesClient } from '../assistant/agent.ts';
 
 export const TEST_GITHUB_APP: GitHubAppConfig = { clientId: 'Iv1.test', clientSecret: 'app-secret', slug: 'flowstate-test', redirectUri: null };
 
@@ -49,6 +50,7 @@ export async function makeApp(
   fetchFn?: FetchFn,
   rateLimitPerMinute?: number,
   githubApp: GitHubAppConfig | null = TEST_GITHUB_APP,
+  messagesClient?: MessagesClient,
 ): Promise<TestApp> {
   const db = openDb(':memory:');
   const app = await buildApp({
@@ -57,6 +59,7 @@ export async function makeApp(
     secretKey: randomBytes(32),
     logger: false,
     fetchFn,
+    messagesClient,
     rateLimitPerMinute,
     rateLimitKey: (req) => String(req.headers[USER_HEADER] ?? req.ip),
     authenticate: async (headers) => {

@@ -10,6 +10,8 @@ import EditablePicker from './EditablePicker';
 import SortableTableRow from './SortableTableRow';
 import type { ThreatModel, ComponentType } from '../../types/threatModel';
 import { isComponentNamePlaceholder } from '../../utils/refGenerators';
+import { useChangeMarks, changeMarkClass } from '../../contexts/ChangeMarksContext';
+import { changeKey } from '@shared/assistant/diff';
 
 interface ComponentsTableProps {
   threatModel: ThreatModel | null;
@@ -46,6 +48,7 @@ const ComponentsTable = React.memo(forwardRef<ComponentsTableRef, ComponentsTabl
   const shouldFocusNewComponent = useRef<{ focus: boolean; type: ComponentType | null }>({ focus: false, type: null });
   const previousComponentCount = useRef(threatModel?.components?.length || 0);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const changeMarks = useChangeMarks();
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -269,7 +272,7 @@ const ComponentsTable = React.memo(forwardRef<ComponentsTableRef, ComponentsTabl
                   >
                     <tbody>
                       {components.map((component) => (
-                        <SortableTableRow key={component.ref} id={component.ref}>
+                        <SortableTableRow key={component.ref} id={component.ref} className={changeMarkClass(changeMarks.get(changeKey('components', component.ref)))}>
                       <td ref={(el) => { if (el) cellRefs.current.set(`${component.ref}-name`, el); }}>
                         <EditableCell
                           value={component.name}

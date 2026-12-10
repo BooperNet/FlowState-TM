@@ -11,6 +11,8 @@ import type { ThreatModel, ThreatStatus } from '../../types/threatModel';
 import type { GitHubMetadata } from '@shared/github/types';
 import { Info } from 'lucide-react';
 import { isThreatNamePlaceholder } from '../../utils/refGenerators';
+import { useChangeMarks, changeMarkClass } from '../../contexts/ChangeMarksContext';
+import { changeKey } from '@shared/assistant/diff';
 
 interface ThreatsTableProps {
   threatModel: ThreatModel | null;
@@ -59,6 +61,7 @@ const ThreatsTable = React.memo(forwardRef<ThreatsTableRef, ThreatsTableProps>(f
   const shouldFocusNewThreat = useRef(false);
   const previousThreatCount = useRef(threatModel?.threats?.length || 0);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const changeMarks = useChangeMarks();
 
   function focusCell(cellKey: string): void {
     const cell = cellRefs.current.get(cellKey);
@@ -320,7 +323,7 @@ const ThreatsTable = React.memo(forwardRef<ThreatsTableRef, ThreatsTableProps>(f
             >
               <tbody>
                 {threatModel.threats.map((threat) => (
-                  <SortableTableRow key={threat.ref} id={threat.ref}>
+                  <SortableTableRow key={threat.ref} id={threat.ref} className={changeMarkClass(changeMarks.get(changeKey('threats', threat.ref)))}>
                 <td ref={(el) => { if (el) cellRefs.current.set(`${threat.ref}-name`, el); }}>
                   <EditableCell
                     value={threat.name}

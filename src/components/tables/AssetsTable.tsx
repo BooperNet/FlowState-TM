@@ -8,6 +8,8 @@ import EditableTextarea from './EditableTextarea';
 import SortableTableRow from './SortableTableRow';
 import type { ThreatModel } from '../../types/threatModel';
 import { isAssetNamePlaceholder } from '../../utils/refGenerators';
+import { useChangeMarks, changeMarkClass } from '../../contexts/ChangeMarksContext';
+import { changeKey } from '@shared/assistant/diff';
 
 interface AssetsTableProps {
   threatModel: ThreatModel | null;
@@ -38,6 +40,7 @@ const AssetsTable = React.memo(forwardRef<AssetsTableRef, AssetsTableProps>(func
   const shouldFocusNewAsset = useRef(false);
   const previousAssetCount = useRef(threatModel?.assets?.length || 0);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const changeMarks = useChangeMarks();
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -241,7 +244,7 @@ const AssetsTable = React.memo(forwardRef<AssetsTableRef, AssetsTableProps>(func
             >
               <tbody>
                 {threatModel.assets.map((asset) => (
-                  <SortableTableRow key={asset.ref} id={asset.ref}>
+                  <SortableTableRow key={asset.ref} id={asset.ref} className={changeMarkClass(changeMarks.get(changeKey('assets', asset.ref)))}>
                     <td ref={(el) => { if (el) cellRefs.current.set(`${asset.ref}-name`, el); }}>
                       <EditableCell
                         value={asset.name}

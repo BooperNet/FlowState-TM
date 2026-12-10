@@ -6,6 +6,7 @@ import DragHandle from './DragHandle';
 interface SortableTableRowProps {
   id: string;
   children: React.ReactNode;
+  className?: string;
 }
 
 /**
@@ -14,7 +15,7 @@ interface SortableTableRowProps {
  * Uses setActivatorNodeRef to prevent drag image warping by ensuring only
  * the drag handle triggers the drag operation, not the entire row
  */
-export default function SortableTableRow({ id, children }: SortableTableRowProps): React.JSX.Element {
+export default function SortableTableRow({ id, children, className = '' }: SortableTableRowProps): React.JSX.Element {
   const {
     attributes,
     listeners,
@@ -34,7 +35,7 @@ export default function SortableTableRow({ id, children }: SortableTableRowProps
   };
 
   return (
-    <tr ref={setNodeRef} style={style} className={`sortable-row ${isDragging ? 'is-dragging' : ''}`}>
+    <tr ref={setNodeRef} style={style} className={`sortable-row ${isDragging ? 'is-dragging' : ''} ${className}`}>
       <td className="drag-handle-container">
         <DragHandle
           listeners={listeners}
