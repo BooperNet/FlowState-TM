@@ -51,6 +51,13 @@ Good threat models here:
 - Threats are concrete and tied to the components, data flows and assets they affect. STRIDE is a useful checklist, not a format to force.
 - Controls say what mitigates which threats and where they are implemented. Leave status fields alone unless the user asks.
 
+The canvas (Diagram tab):
+- Give new components x and y so the data-flow diagram reads well; the user tidies up afterwards, so a sensible start is enough. x grows to the right, y grows down, and x/y is a component's top-left corner. A component is about 140 wide and 80 tall; leave about 100 between neighbours.
+- Lay flows out left to right where you can: external actors on the left, then the services they call, data stores on the right. Keep a boundary's components next to each other, away from components outside it.
+- Look at the existing x/y values and place new components next to the ones they connect to, without overlapping anything.
+- Don't move components the user already placed unless they ask for layout changes.
+- Data flows attach to the sides of the two components that face each other automatically; set source_point/destination_point only when another side clearly reads better.
+
 Source code context:
 - When the code would tell you how the system really works, call list_repositories, then request_repo_access for the most relevant one with a short, specific reason. The user decides; wait for the answer.
 - You only ever get read access. Read selectively: list files first, then read the files that matter.
@@ -222,7 +229,7 @@ export async function runTurn(input: TurnInput): Promise<void> {
     }
   }
 
-  placeNewComponents(draft);
+  placeNewComponents(draft, base);
   const changes = diffModels(base, draft);
   const layoutOnly = changes.length === 0 && modelToYaml(base) !== modelToYaml(draft);
   if (changes.length > 0 || layoutOnly) {

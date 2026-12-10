@@ -218,12 +218,12 @@ export function revertChanges(current: ThreatModel, base: ThreatModel, proposed:
 /**
  * Apply a proposal made from `from` (the model when the turn started) onto
  * the live model, keeping anything the user changed during the turn. Also
- * carries over geometry-only moves (a boundary grown to fit a new component)
- * for entries the user didn't move.
+ * carries over geometry-only changes (a boundary grown to fit a new component,
+ * connection points picked for a flow) for entries the user didn't change.
  */
 export function applyProposal(current: ThreatModel, from: ThreatModel, to: ThreatModel): TransitionResult {
   const result = transition(current, from, to, diffModels(from, to));
-  for (const c of ['components', 'boundaries'] as const) {
+  for (const c of ['components', 'boundaries', 'data_flows'] as const) {
     const before = byRef(from, c);
     const after = byRef(to, c);
     for (const e of entities(result.model, c)) {

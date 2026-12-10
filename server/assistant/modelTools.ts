@@ -18,6 +18,9 @@ const flowRef = z.string().regex(/^[a-zA-Z0-9_<>-]{1,200}$/);
 const refs = z.array(ref).max(200);
 const text = z.string().max(20_000);
 const name = z.string().trim().min(1).max(200);
+const coord = z.number().finite().min(-100_000).max(100_000);
+const size = z.number().finite().min(20).max(100_000);
+const point = z.union([z.enum(['top-1', 'top-2', 'top-3', 'right-1', 'right-2', 'right-3', 'bottom-1', 'bottom-2', 'bottom-3', 'left-1', 'left-2', 'left-3']), z.literal('')]);
 
 const SetModelInfo = z.strictObject({
   name: name.optional(),
@@ -33,6 +36,8 @@ const UpsertComponent = z.strictObject({
   component_type: z.enum(['internal', 'external', 'data_store']).optional(),
   description: text.optional(),
   assets: refs.optional(),
+  x: coord.optional(),
+  y: coord.optional(),
 });
 
 const UpsertDataFlow = z.strictObject({
@@ -41,6 +46,8 @@ const UpsertDataFlow = z.strictObject({
   destination: ref.optional(),
   direction: z.enum(['unidirectional', 'bidirectional']).optional(),
   label: z.string().max(200).optional(),
+  source_point: point.optional(),
+  destination_point: point.optional(),
 });
 
 const UpsertBoundary = z.strictObject({
@@ -48,6 +55,10 @@ const UpsertBoundary = z.strictObject({
   name: name.optional(),
   description: text.optional(),
   components: refs.optional(),
+  x: coord.optional(),
+  y: coord.optional(),
+  width: size.optional(),
+  height: size.optional(),
 });
 
 const UpsertThreat = z.strictObject({
@@ -79,19 +90,25 @@ const UPSERTS: Record<string, { collection: Collection; schema: z.ZodType; requi
     collection: 'components',
     schema: UpsertComponent,
     required: ['name', 'component_type'],
-    what: 'a component (process, service, external actor or data store). Its position on the canvas is chosen automatically',
+    what:
+      'a component (process, service, external actor or data store). x and y are its top-left corner on the canvas; ' +
+      'a component created without them is placed below the diagram or inside its boundary',
   },
   upsert_data_flow: {
     collection: 'data_flows',
     schema: UpsertDataFlow,
     required: ['source', 'destination'],
-    what: 'a data flow between two components',
+    what:
+      'a data flow between two components. source_point and destination_point are the handles it attaches to (side, then 1-3 ' +
+      'left-to-right or top-to-bottom); leave them out and the sides facing each other are picked after your turn',
   },
   upsert_boundary: {
     collection: 'boundaries',
     schema: UpsertBoundary,
     required: ['name'],
-    what: 'a trust boundary grouping components',
+    what:
+      'a trust boundary grouping components. Without x, y, width and height its box fits around its components; ' +
+      'set all four only to draw a fixed box',
   },
   upsert_threat: { collection: 'threats', schema: UpsertThreat, required: ['name'], what: 'a threat' },
   upsert_control: { collection: 'controls', schema: UpsertControl, required: ['name'], what: 'a control (mitigation)' },
